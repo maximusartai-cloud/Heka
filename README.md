@@ -32,16 +32,20 @@ winget install -e --id Ollama.Ollama
 
 Restart the laptop when both finish. Ollama starts itself in the background — that's normal.
 
-## Step 1 — Get Max onto the laptop
+## Step 1 — Download
 
-On this repo's GitHub page click the green **Code** button → **Download ZIP**.
-Unzip it into `C:\Users\<YourName>\max` so the folder `max` sits directly in your user folder.
+On this repo's GitHub page click the green **Code** button → **Download ZIP**, and unzip it
+anywhere (Desktop is fine).
 
-## Step 2 — One-click setup
+## Step 2 — Run the wizard (like installing a game)
 
-Open the `max` folder, double-click **`setup_windows.bat`**, and wait. It downloads everything
-(brain, ears, voice) — this takes 10–20 minutes the first time. When it says **Setup complete**,
-you're done.
+Double-click **`Install Max.bat`** → **Next → Next → Install**. The wizard detects what the
+laptop already has, installs anything missing (Python, Ollama — free and official via winget,
+with your permission), downloads his brain/ears/voice, wires in autostart, makes shortcuts,
+and offers to wake him when it finishes. Total: one double-click, a few clicks, 10–20 minutes
+of waiting the first time.
+
+Prefer the old-school console? **`install_max.bat`** does the same thing without the GUI.
 
 ## Step 3 — First run (test it)
 
@@ -152,7 +156,14 @@ installed or the phone isn't authorized, he tells you exactly what to fix instea
 
 ## The syringe: one double-click
 
-**`install_max.bat`** is the whole injection: checks Python and Ollama, builds his private
+Two ways to inject him, both one double-click:
+
+- **`Install Max.bat`** — the full graphical wizard (Next-Next-Finish, progress bar, choices
+  for autostart and shortcuts). It even works standalone: if you run just this file without
+  the rest of Max, it downloads his code from GitHub itself.
+- **`install_max.bat`** — the same injection as a plain console script.
+
+**`install_max.bat`** checks Python and Ollama, builds his private
 environment, installs his organs, grows his ears/voice/brain, wires in autostart + the crash
 watchdog + the nightly check — then wakes him. Double-click it once and the laptop is Max.
 
