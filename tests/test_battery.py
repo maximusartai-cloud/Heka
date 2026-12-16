@@ -1322,6 +1322,9 @@ class T32BrainDeep(unittest.TestCase):
     def test_num_ctx_in_payload(self):
         p = self.brain._payload([], False)
         self.assertEqual(p["options"]["num_ctx"], 1024)
+    def test_num_predict_in_payload(self):
+        p = self.brain._payload([], False)
+        self.assertEqual(p["options"]["num_predict"], 180)
     def test_history_between_system_and_user(self):
         self.brain.history = [{"role": "user", "content": "old"}, {"role": "assistant", "content": "old reply"}]
         msgs = self.brain._build_messages("new", None)

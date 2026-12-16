@@ -12,6 +12,7 @@ class Brain:
         self.model = cfg.get("model", "llama3.2:3b")
         self.keep_alive = cfg.get("keep_alive", "2m")
         self.num_ctx = cfg.get("num_ctx", 2048)
+        self.num_predict = cfg.get("num_predict", 180)
         self.system_provider = system_provider
         self.history = []
 
@@ -21,7 +22,7 @@ class Brain:
             "messages": messages,
             "stream": stream,
             "keep_alive": self.keep_alive,
-            "options": {"num_ctx": self.num_ctx},
+            "options": {"num_ctx": self.num_ctx, "num_predict": self.num_predict},
         }
 
     def _build_messages(self, text, mood_note):
