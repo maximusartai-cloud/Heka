@@ -53,6 +53,7 @@ def record_command(mic, audio_cfg):
     threshold = audio_cfg.get("energy_threshold", 300)
     silence_limit = audio_cfg.get("silence_seconds", 1.0)
     max_seconds = audio_cfg.get("max_command_seconds", 12)
+    no_speech_seconds = audio_cfg.get("no_speech_seconds", 4)
     block_seconds = mic.block / rate
 
     for frame in mic.frames():
@@ -66,6 +67,8 @@ def record_command(mic, audio_cfg):
             quiet += block_seconds
             if quiet >= silence_limit:
                 break
+        elif not heard_speech and total / rate >= no_speech_seconds:
+            return np.zeros(0, dtype=np.float32)
         if total / rate >= max_seconds:
             break
 

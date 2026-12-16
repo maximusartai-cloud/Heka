@@ -320,7 +320,35 @@ on he remembers what you tell him — like a friend does:
 own notes). Max writes 5 questions on the spot with his local brain, asks them one by one,
 listens to your spoken answers, and judges them like a patient tutor. He remembers which ones
 you missed — next quiz, he starts with those to make them stick. *"Stop the quiz"* ends early
-with your score.
+with your score, *"How did I do?"* reads back your last results.
+
+## Everyday helpers (Tier 2)
+
+All offline, all light on RAM:
+
+| Say this | Max does this |
+|---|---|
+| "Set a timer for 10 minutes" | spoken alarm when it's done ("stop the timer" cancels) |
+| "Focus mode" | 25 minutes of silence, then he calls time; "end focus mode" stops early |
+| "Water mode" | nudges you to drink every hour; "water mode off" stops it |
+| "Breathing exercise" | talks you through three 4-7-8 breaths |
+| "Calculate 12 times 5" | spoken math (plus, minus, times, divided by, percent of) |
+| "Flip a coin" / "Roll a dice" / "Pick a number between 1 and 100" | randomness |
+| "Spell elephant" | spells it out letter by letter |
+| "Read my clipboard" | reads what you copied |
+| "Read my diary" / "What did we do yesterday?" | reads his diary entry back |
+| "Speak slower / faster / normal" | adjusts his talking speed live |
+| "Who am I?" | tells you what he knows you as |
+| "Tell me a joke" | one short clean joke |
+| "Battery saver" | parks his brain immediately to save power |
+| "How did I do?" | your quiz history |
+
+## He guards your laptop (so he never becomes a burden)
+
+A resource guard watches his own footprint: if your RAM runs hot (88%+), he **parks his own
+brain** to free memory and tells you quietly; he recovers automatically when there's room. If
+your disk drops under 5% he warns you once a day. His log file self-rotates (5MB × 3) so it
+can never eat your storage.
 
 **The transparency command:** ask *"What did you hear today?"* and Max reads back exactly what
 entered his ears today, in his own words — everything is written in `logs\max.log`, on your
@@ -374,6 +402,11 @@ Restart Max after any change. If he misses you with the model engine, lower `thr
 `0.3`; if he wakes on his own too often, raise it to `0.6`.
 
 ## Troubleshooting
+
+**Run the full test battery yourself:** open PowerShell in your Max folder and run
+`python tests\test_battery.py` — 193 checks across every module (brain, voice, memory,
+reminders, skills, guard, voice recognition, installer parts). It only mocks what your
+laptop doesn't have (a second speaker), so results are real.
 
 | Problem | Fix |
 |---|---|

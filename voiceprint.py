@@ -43,7 +43,7 @@ def _frames(x, sr, frame_seconds=0.025, hop_seconds=0.01):
 def _pitch(fr, sr, frame):
     fr = fr - fr.mean(axis=1, keepdims=True)
     rms = np.sqrt((fr ** 2).mean(axis=1))
-    gate = max(np.median(rms) * 1.2, 0.01)
+    gate = max(np.median(rms) * 0.8, 0.005)
     sel = fr[rms > gate]
     if len(sel) < 3:
         return 0.0, 0.0, 0.0

@@ -1,11 +1,20 @@
 import hashlib
+import os
 import shutil
 
 import requests
 
 
+def _usage():
+    anchor = os.path.splitdrive(os.path.abspath(os.path.expanduser("~")))[0]
+    try:
+        return shutil.disk_usage(anchor + os.sep if anchor else os.sep)
+    except Exception:
+        return shutil.disk_usage(os.sep)
+
+
 def disk_report():
-    usage = shutil.disk_usage("C:\\")
+    usage = _usage()
     free_gb = usage.free / 2**30
     total_gb = usage.total / 2**30
     pct = usage.free / usage.total * 100
@@ -13,7 +22,7 @@ def disk_report():
 
 
 def disk_free_percent():
-    usage = shutil.disk_usage("C:\\")
+    usage = _usage()
     return usage.free / usage.total * 100
 
 

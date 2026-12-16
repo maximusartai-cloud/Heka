@@ -1,4 +1,5 @@
 import logging
+import logging.handlers
 import re
 import subprocess
 import sys
@@ -15,6 +16,8 @@ import body
 import deploy
 import deviceprobe
 import diary
+import extras
+import guard
 import phone_control
 import quiz as quiz_mod
 import voiceprint as vp
@@ -53,11 +56,11 @@ def main():
     deviceprobe.save_profile(profile)
     DATA.mkdir(exist_ok=True)
     LOGS.mkdir(exist_ok=True)
-    logging.basicConfig(
-        filename=str(LOGS / "max.log"),
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(message)s",
+    handler = logging.handlers.RotatingFileHandler(
+        LOGS / "max.log", maxBytes=5 * 1024 * 1024, backupCount=2, encoding="utf-8"
     )
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    logging.basicConfig(level=logging.INFO, handlers=[handler])
 
     name = cfg["assistant_name"]
     tts = make_tts(cfg)
@@ -74,13 +77,35 @@ def main():
         "style": None,
         "voice_asked": False,
         "pending_voice": None,
+        "rate": 1.0,
+        "focus_until": 0,
+        "water_mode": False,
     }
 
     VOICE_MOODS = {"down": 1.15, "up": 0.92}
+    nudges = {"timers": [], "water": None, "focus": None}
+
+    def cancel_nudges():
+        stopped = 0
+        for t in nudges["timers"]:
+            if t.is_alive():
+                stopped += 1
+        nudges["timers"] = []
+        if nudges["water"] is not None:
+            nudges["water"].cancel()
+            nudges["water"] = None
+            stopped += 1
+        if nudges["focus"] is not None:
+            nudges["focus"].cancel()
+            nudges["focus"] = None
+            stopped += 1
+        state["focus_until"] = 0
+        state["water_mode"] = False
+        return stopped
 
     def speak(text, style=None):
         st = style or state.get("style")
-        length_scale = VOICE_MOODS.get(st, 1.0)
+        length_scale = VOICE_MOODS.get(st, 1.0) * state.get("rate", 1.0)
         logging.info("SPEAK: %s", text)
         with tts_lock:
             tts.speak(text, length_scale=length_scale)
@@ -90,11 +115,14 @@ def main():
 
     def speak_stream(sentences, style=None):
         st = style or state.get("style")
-        length_scale = VOICE_MOODS.get(st, 1.0)
+        length_scale = VOICE_MOODS.get(st, 1.0) * state.get("rate", 1.0)
         logging.info("SPEAK-STREAM: start")
         with tts_lock:
             for sentence in sentences:
-                tts.speak(sentence, length_scale=length_scale)
+                interrupted = tts.speak(sentence, length_scale=length_scale)
+                if interrupted:
+                    logging.info("SPEAK-STREAM: interrupted by user")
+                    break
         m = micbox.get("mic")
         if m is not None:
             m.drain()
@@ -132,6 +160,8 @@ def main():
 
     inner = SelfBrain(cfg, brain_state)
     inner.start()
+    resource_guard = guard.ResourceGuard(cfg, brain, speak)
+    resource_guard.start()
 
     YES_ANSWERS = {"yes", "yeah", "yep", "sure", "do it", "build it", "yes please", "go ahead", "ok", "okay"}
     NO_ANSWERS = {"no", "nope", "not now", "no thanks"}
@@ -255,6 +285,9 @@ def main():
                     speak("I'm up. Miss me?")
                 continue
 
+            if state.get("pending_voice") is not None and not low.startswith("this is"):
+                state["pending_voice"] = None
+
             if state.get("pending_voice") is not None and low.startswith("this is"):
                 newname = low[len("this is"):].strip(" ,.!") or "friend"
                 if vp.enroll(newname, state["pending_voice"], mic.rate):
@@ -310,6 +343,7 @@ def main():
                         "@echo off\r\n"
                         "timeout /t 4 /nobreak >nul\r\n"
                         "taskkill /F /IM pythonw.exe\r\n"
+                        "taskkill /F /IM python.exe\r\n"
                         'schtasks /Delete /F /TN "Max Watchdog"\r\n'
                         'schtasks /Delete /F /TN "Max Nightly Check"\r\n'
                         'del "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\start_max.vbs"\r\n'
@@ -473,6 +507,172 @@ def main():
                     state["quiz"] = None
                 else:
                     speak(f"Question {qz['index'] + 1}: {qz['questions'][qz['index']]['question']}")
+                continue
+
+            if "how did I do" in low or "my quiz scores" in low or "last quiz" in low:
+                results = []
+                try:
+                    import json as _json
+
+                    rf = DATA / "quiz_results.json"
+                    if rf.exists():
+                        results = _json.loads(rf.read_text(encoding="utf-8"))
+                except Exception:
+                    results = []
+                if results:
+                    last = results[-1]
+                    speak(
+                        f"Last quiz: {last['topic']}, you scored {last['score']} out of "
+                        f"{last['total']}. You've taken {len(results)} quizzes with me."
+                    )
+                else:
+                    speak("You haven't taken a quiz yet. Say: quiz me on anything.")
+                continue
+
+            if "read my diary" in low or "what did we do yesterday" in low or "what did i do yesterday" in low:
+                entries = diary.recent_entries(2)
+                if entries:
+                    speak("From my diary: " + " ".join(entries))
+                else:
+                    speak("My diary is still empty. Give it a day - I write at night.")
+                continue
+
+            if "tell me a joke" in low or "make me laugh" in low:
+                try:
+                    speak(brain.reply("Tell me one short, clean joke. Just the joke."))
+                except Exception:
+                    speak("My brain's asleep, so no jokes right now.")
+                continue
+
+            if "breathing exercise" in low or "help me calm down" in low or "breathe with me" in low:
+                for line in extras.BREATHING_LINES:
+                    speak(line)
+                continue
+
+            if "focus mode" in low:
+                if "end" in low or "stop" in low or "off" in low:
+                    if nudges["focus"] is not None:
+                        nudges["focus"].cancel()
+                        nudges["focus"] = None
+                    state["focus_until"] = 0
+                    speak("Focus mode off. How did it go?")
+                else:
+                    state["focus_until"] = time.time() + 1500
+                    nudges["focus"] = threading.Timer(
+                        1500,
+                        lambda: (
+                            state.__setitem__("focus_until", 0),
+                            speak("Focus block done. Twenty-five minutes of real work. Take a five minute break - you earned it."),
+                        ),
+                    )
+                    nudges["focus"].daemon = True
+                    nudges["focus"].start()
+                    speak("Focus mode on. Twenty-five minutes, no distractions. I'll keep quiet and call time when it's done. Say end focus mode any time.")
+                continue
+
+            if "water mode" in low:
+                if "off" in low or "stop" in low or "end" in low:
+                    if nudges["water"] is not None:
+                        nudges["water"].cancel()
+                        nudges["water"] = None
+                    state["water_mode"] = False
+                    speak("Water mode off.")
+                else:
+                    state["water_mode"] = True
+
+                    def water_nudge():
+                        if state["water_mode"]:
+                            speak("Water check. Drink some - your brain is mostly water and it's thirsty.")
+                            nudges["water"] = threading.Timer(3600, water_nudge)
+                            nudges["water"].daemon = True
+                            nudges["water"].start()
+
+                    nudges["water"] = threading.Timer(300, water_nudge)
+                    nudges["water"].daemon = True
+                    nudges["water"].start()
+                    speak("Water mode on. I'll nudge you every hour. Say water mode off any time.")
+                continue
+
+            if "set a timer" in low or "start a timer" in low or "timer for" in low:
+                seconds = extras.parse_duration(low)
+                if seconds and seconds <= 6 * 3600:
+                    spoken = extras.fmt_seconds(seconds)
+
+                    def fire(spoken=spoken):
+                        speak(f"Time's up. Your {spoken} timer just went off.")
+                        if nudges["timers"]:
+                            nudges["timers"].pop(0)
+
+                    t = threading.Timer(seconds, fire)
+                    t.daemon = True
+                    nudges["timers"].append(t)
+                    t.start()
+                    speak(f"Timer set for {spoken}. I'll call you when it's done.")
+                else:
+                    speak("How long? Say: set a timer for ten minutes.")
+                continue
+
+            if "stop the timer" in low or "cancel the timer" in low:
+                stopped = 0
+                while nudges["timers"]:
+                    t = nudges["timers"].pop(0)
+                    t.cancel()
+                    stopped += 1
+                speak(f"Stopped {stopped} timer(s)." if stopped else "No timers running.")
+                continue
+
+            if "flip a coin" in low:
+                speak(extras.coin_flip())
+                continue
+
+            if "roll a dice" in low or "roll the dice" in low or "roll a die" in low:
+                speak(extras.dice_roll())
+                continue
+
+            if "pick a number" in low or "choose a number" in low or "random number" in low:
+                speak(extras.pick_number(low))
+                continue
+
+            if "calculate" in low or "what's" in low and re.search(r"\d", low) and any(
+                w in low for w in ("plus", "minus", "times", "divided", "percent", "+", "-", "*", "/")
+            ):
+                ok, result = extras.safe_calculate(low)
+                speak(f"That's {result}." if ok else "That math lost me. Try saying it like: calculate 12 times 5.")
+                continue
+
+            if low.startswith("spell ") or "spell the word" in low:
+                said = extras.spell_word(low)
+                speak(said if said else "Spell what? Say: spell, then the word.")
+                continue
+
+            if "speak slower" in low or "slow down" in low:
+                state["rate"] = min(1.3, state.get("rate", 1.0) + 0.1)
+                speak(f"Like this? I'm at {int(state['rate'] * 100)} percent speed.")
+                continue
+
+            if "speak faster" in low or "speed up" in low:
+                state["rate"] = max(0.8, state.get("rate", 1.0) - 0.1)
+                speak(f"Faster it is. {int(state['rate'] * 100)} percent speed.")
+                continue
+
+            if "speak normal" in low or "normal speed" in low:
+                state["rate"] = 1.0
+                speak("Back to my normal voice.")
+                continue
+
+            if "who am I" in low or "what's my name" in low or "do you know my name" in low:
+                me = next((f for f in memory.facts if f.startswith("my best friend's name is")), None)
+                speak(me.replace("my best friend's name is", "You're") + ". Best friend since day one." if me else "You haven't told me yet. Say: remember that my name is...")
+                continue
+
+            if "read my clipboard" in low or "what did I copy" in low or "clipboard" in low:
+                clip = extras.clipboard_text()
+                speak(f"Your clipboard says: {clip}" if clip else "Your clipboard is empty, or I couldn't read it.")
+                continue
+
+            if "battery saver" in low or "save battery" in low:
+                brain.unload()
+                speak("Battery saver: my brain's parked and I'll keep quiet. Say anything to bring me back.")
                 continue
 
             if "what did you hear" in low or "have you been listening" in low:
