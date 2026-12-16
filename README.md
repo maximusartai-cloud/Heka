@@ -32,20 +32,28 @@ winget install -e --id Ollama.Ollama
 
 Restart the laptop when both finish. Ollama starts itself in the background — that's normal.
 
-## Step 1 — Download
+## Step 1 — Download the installer
 
-On this repo's GitHub page click the green **Code** button → **Download ZIP**, and unzip it
-anywhere (Desktop is fine).
+In this repo, download **`MaxSetup.exe`** (that's the whole thing — Max's voice model is
+bundled inside it). No ZIP, no Python, nothing else.
 
-## Step 2 — Run the wizard (like installing a game)
+## Step 2 — Run the real setup wizard
 
-Double-click **`Install Max.bat`** → **Next → Next → Install**. The wizard detects what the
-laptop already has, installs anything missing (Python, Ollama — free and official via winget,
-with your permission), downloads his brain/ears/voice, wires in autostart, makes shortcuts,
-and offers to wake him when it finishes. Total: one double-click, a few clicks, 10–20 minutes
-of waiting the first time.
+Double-click **`MaxSetup.exe`**. A proper Windows setup wizard opens:
 
-Prefer the old-school console? **`install_max.bat`** does the same thing without the GUI.
+1. **Welcome** — what Max is, in plain words
+2. **License** — MIT, one page
+3. **Components** — pick what to install (core is required; Windows integration, Desktop and
+   Start Menu shortcuts are your choice, with descriptions)
+4. **Install location** — defaults to `C:\Users\You\max`
+5. **Installing** — real progress bar with a detailed log: detects/installs Python and Ollama
+   (via winget, only if missing), installs his packages, downloads ears + wake word + brain
+6. **Finish** — checkbox: *Wake Max up now (first conversation)*
+
+There's a full uninstaller too (`Uninstall Max.exe` in the max folder, plus Start Menu).
+
+Prefer the scripts? `Install Max.bat` (graphical PowerShell wizard) and `install_max.bat`
+(console) still exist and do the same job.
 
 ## Step 3 — First run (test it)
 
