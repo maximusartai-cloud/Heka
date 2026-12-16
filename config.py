@@ -14,7 +14,13 @@ DEFAULTS = {
         "num_ctx": 2048,
     },
     "stt": {"model": "small", "compute_type": "int8"},
-    "wake_word": {"name": "hey_jarvis", "threshold": 0.5},
+    "wake_word": {
+        "engine": "listen",
+        "phrase": "hey max",
+        "listen_model": "tiny",
+        "name": "hey_jarvis",
+        "threshold": 0.5,
+    },
     "tts": {"backend": "piper", "piper_voice": "en_US-amy-medium", "xtts_speaker_wav": "voice/sample.wav"},
     "audio": {
         "sample_rate": 16000,

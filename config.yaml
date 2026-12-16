@@ -9,8 +9,9 @@ stt:
   model: small
 
 wake_word:
-  name: hey_jarvis
-  threshold: 0.5
+  engine: listen
+  phrase: hey max
+  listen_model: tiny
 
 tts:
   backend: piper

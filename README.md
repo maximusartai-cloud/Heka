@@ -5,8 +5,8 @@ leaves the machine.
 
 What you get:
 
-- **Always listening** for the wake word **"Hey Jarvis"** (Max answers — the wake word model is
-  pre-trained, and "Jarvis" is the one that ships free and works well).
+- **Always listening** for the wake word **"Hey Max"** — he answers to his own name out of
+  the box, using a small local speech model that only checks audio when someone is talking.
 - **Voice conversations** powered by local speech-to-text (Whisper), a local brain (Ollama,
   Llama 3.2 3B), and a local voice (Piper — or your own cloned voice, see step 7).
 - **IRL reminders**: say *"Remind me to take my pills at 9pm"* or *"Remind me to drink water in 30 minutes"*.
@@ -46,7 +46,7 @@ you're done.
 ## Step 3 — First run (test it)
 
 Double-click **`start_max.bat`** (a black window appears — keep it open while testing).
-Say: **"Hey Jarvis"** … wait for Max to acknowledge … then say anything, like
+Say: **"Hey Max"** … wait for Max to acknowledge … then say anything, like
 *"tell me a joke"*. He replies out loud. When happy, close the window.
 
 ## Step 4 — Make him start automatically in the background
@@ -58,7 +58,7 @@ Double-click **`register_autostart.bat`**. Reboot. Max is now silently always-on
 
 | Say this | Max does this |
 |---|---|
-| "Hey Jarvis" | wakes up |
+| "Hey Max" | wakes up |
 | "Remind me to call mom at 6pm" | adds a reminder, speaks it back |
 | "Remind me to stretch in 20 minutes" | timed reminder |
 | "What are my reminders?" | reads them out |
@@ -272,32 +272,49 @@ Everything he remembers is also woven into how he answers you, so he gets more "
 
 ## Changing the wake word
 
-**Option A — use a different pre-built wake word (2 minutes):**
-Open `config.yaml` in Notepad and change the `name` line under `wake_word`. Built-in choices:
-`hey_jarvis`, `hey_mycroft`, `alexa`, `hey_rhodes`, `weather`, `timer`. Say the matching phrase
-(for `hey_mycroft` you say "Hey Mycroft"). Restart Max.
+**Default: "Hey Max" (the `listen` engine).** He uses a small always-on speech model that
+checks audio only while someone is actually talking, so silence costs almost nothing. To use
+a different name, edit `config.yaml`:
 
-**Option B — train your own "Hey Max" model (free, ~20 min, no coding):**
-1. Go to the openWakeWord repo on GitHub (github.com/dscripka/openWakeWord), open the
-   "Training new models" section in its README, and launch the Colab training notebook
-   (runs free in your browser — you don't need a GPU or your laptop at all).
-2. Set the target phrase to `hey max`, run all the cells, and download the `.tflite` model it
-   produces.
-3. Put the file in `max\models\wakewords\hey_max.tflite`, then set in `config.yaml`:
-   ```yaml
-   wake_word:
-     name: models/wakewords/hey_max.tflite
-     threshold: 0.4
-   ```
-4. Restart Max. If he misses you, lower `threshold` to `0.3`; if he wakes up on his own too
-   often, raise it to `0.6`.
+```yaml
+wake_word:
+  engine: listen
+  phrase: hey buddy
+```
+
+You can put several variants separated by `|`, like `phrase: hey max|hey buddy`.
+
+**Ultra-low CPU option (the `model` engine).** The listen engine uses a little more CPU than
+a dedicated wake-word model. If you want the absolute lightest setup, either use a pre-built
+openWakeWord model (`hey_jarvis`, `hey_mycroft`, `alexa`, `hey_rhodes`, `weather`, `timer`):
+
+```yaml
+wake_word:
+  engine: model
+  name: hey_jarvis
+```
+
+...or train your own "Hey Max" model (free, ~20 min, no coding): go to the openWakeWord repo
+(github.com/dscripka/openWakeWord), open "Training new models" in its README, run the Colab
+notebook with target phrase `hey max`, drop the downloaded `.tflite` into
+`max\models\wakewords\`, and set:
+
+```yaml
+wake_word:
+  engine: model
+  name: models/wakewords/hey_max.tflite
+  threshold: 0.4
+```
+
+Restart Max after any change. If he misses you with the model engine, lower `threshold` to
+`0.3`; if he wakes on his own too often, raise it to `0.6`.
 
 ## Troubleshooting
 
 | Problem | Fix |
 |---|---|
 | "python is not recognized" in setup | Redo Step 0, restart laptop |
-| Max never wakes | Say **"Hey Jarvis"** clearly, ~30cm from the mic; check mic isn't muted in Windows Settings → Sound |
+| Max never wakes | Say **"Hey Max"** clearly, ~30cm from the mic; check mic isn't muted in Windows Settings → Sound |
 | Answers are slow the first time | Normal — the brain loads on demand. Next answers are faster |
 | Nothing happens at all | Run `start_max.bat` and read the window; the log is in `logs\max.log` |
 | Ollama errors | Open PowerShell and run `ollama serve` — if it says already running, that's fine |

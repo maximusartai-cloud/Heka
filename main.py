@@ -22,6 +22,7 @@ from selfbrain import SelfBrain
 from skills_manager import SkillManager
 from stt import Transcriber
 from tts import make_tts
+from wake_listen import ListenWakeWord
 from wake_word import WakeWord
 
 DATA = ROOT / "data"
@@ -101,8 +102,12 @@ def main():
     state = {"muted": muted_file.exists(), "standby": False, "nap_until": 0}
 
     mic = Microphone(cfg["audio"])
-    wake = WakeWord(cfg["wake_word"])
+    if cfg["wake_word"].get("engine", "listen") == "model":
+        wake = WakeWord(cfg["wake_word"])
+    else:
+        wake = ListenWakeWord(cfg)
     mic.start()
+    wake_phrase = cfg["wake_word"].get("phrase", "hey max").split("|")[0]
     logging.info("Max started. Device profile: %s", profile)
 
     firstboot = DATA / "firstboot.done"
@@ -125,7 +130,7 @@ def main():
         firstboot.touch()
 
     try:
-        speak(f"{daypart_greeting(datetime.now())}. {name} here. Say the wake word to talk to me.")
+        speak(f"{daypart_greeting(datetime.now())}. {name} here. Say {wake_phrase} to talk to me.")
     except Exception:
         logging.exception("greeting failed")
 

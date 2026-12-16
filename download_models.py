@@ -12,9 +12,14 @@ WhisperModel(
 )
 
 print("Step 2 of 3: downloading the wake word model...")
-from openwakeword.utils import download_models
+if cfg["wake_word"].get("engine", "listen") == "listen":
+    from faster_whisper import WhisperModel
 
-download_models()
+    WhisperModel(cfg["wake_word"].get("listen_model", "tiny"), device="cpu", compute_type="int8")
+else:
+    from openwakeword.utils import download_models
+
+    download_models()
 
 print("Step 3 of 3: downloading the Piper voice...")
 from tts import PiperTTS
