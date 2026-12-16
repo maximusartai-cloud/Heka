@@ -16,10 +16,18 @@ PHONE_SETUP_TEXT = """Max's travel pack - how to wake him on an Android phone
 2. In Termux, allow storage access: termux-setup-storage
 3. Run:  bash /sdcard/Download/Max/phone_setup.sh
 4. Wait for the installs to finish, then run:  python max_phone.py
+   Set MAX_HOST to your laptop's IP so phone-Max can reach his home brain.
+
+Phone as commander (calling, opening apps, answering calls):
+- The LAPTOP drives the phone over USB debugging ("adb"). On the phone:
+  Settings > About phone > tap Build number 7 times, then enable
+  USB debugging in Developer options, plug in, and accept the prompt.
+- Then tell laptop-Max: "open WhatsApp on my phone", "call 555 1234 on my
+  phone", "answer the call", "decline the call".
 
 Honest note: the phone build is experimental. His brain (Ollama) is heavy for
 a phone - if it won't run, the phone copy still works as a companion that
-talks to this laptop over the network in a future version.
+talks to this laptop over the network.
 """
 
 PHONE_SETUP_SH = """#!/data/data/com.termux/files/usr/bin/sh

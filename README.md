@@ -117,6 +117,39 @@ full, free up space first. Max's nightly check will warn you when free space dro
 Do **not** install the voice-cloning model (`create_voice.py`) unless you have 7+ GB free —
 it adds roughly 5 GB.
 
+## He adapts to whatever body he's in
+
+Every time Max wakes up, he **probes the machine he's running on** — RAM, CPU cores, disk,
+battery, OS, whether adb is available — and **switches his own abilities to match the specs**:
+
+- 8GB laptop → full voice, wake word, local brain, everything on
+- Low-RAM machine → he automatically drops to the lighter Whisper model, shrinks his context
+  window, and shortens his brain's memory-residency so he never strains the host
+- Phone/Termux → text companion mode, talking to his home laptop's brain
+
+He writes what he found into `data\device_profile.json` — open it to see exactly what he
+detected and enabled.
+
+**His no-harm guarantee:** his probe is read-only. He never changes system settings, never
+modifies files outside his own folders (skills, knowledge, notes, memory, logs), and never
+touches the host's configuration. He *reads* the device; he doesn't *rearrange* it.
+
+## Phone commander (Siri-style, the honest way)
+
+With your phone plugged in and USB debugging enabled (one-time: tap Build number 7 times in
+Settings → About, then enable USB debugging, accept the prompt), laptop-Max can drive it:
+
+| Say | He does |
+|---|---|
+| "Open WhatsApp on my phone" | launches it on the phone |
+| "Call 555 123 4567 on my phone" | dials it from the phone |
+| "Answer the call" | answers the incoming call on the phone |
+| "Decline the call" / "Hang up" | declines / ends the call |
+
+Honest limits: answering/declining calls requires USB debugging — Android simply doesn't let
+apps do it otherwise; Max uses the same official adb channel developers use. If adb isn't
+installed or the phone isn't authorized, he tells you exactly what to fix instead of pretending.
+
 ## The syringe: one double-click
 
 **`install_max.bat`** is the whole injection: checks Python and Ollama, builds his private

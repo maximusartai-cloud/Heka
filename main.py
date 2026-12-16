@@ -7,6 +7,8 @@ from datetime import datetime
 
 import body
 import deploy
+import deviceprobe
+import phone_control
 from audio_io import Microphone, record_command
 from brain import Brain
 from config import ROOT, load_config
@@ -36,6 +38,9 @@ def daypart_greeting(now):
 
 def main():
     cfg = load_config()
+    profile = deviceprobe.probe()
+    cfg = deviceprobe.adapt(cfg, profile)
+    deviceprobe.save_profile(profile)
     DATA.mkdir(exist_ok=True)
     LOGS.mkdir(exist_ok=True)
     logging.basicConfig(
@@ -98,7 +103,7 @@ def main():
     mic = Microphone(cfg["audio"])
     wake = WakeWord(cfg["wake_word"])
     mic.start()
-    logging.info("Max started.")
+    logging.info("Max started. Device profile: %s", profile)
 
     firstboot = DATA / "firstboot.done"
     if not firstboot.exists():
@@ -340,6 +345,31 @@ def main():
 
             if "on my network" in low or "nearby devices" in low or "who else is on" in low:
                 speak(body.neighbors_report())
+                continue
+
+            if "on my phone" in low or "on the phone" in low:
+                if "open" in low:
+                    app = re.sub(r".*?open", "", low)
+                    app = app.replace("on my phone", "").replace("on the phone", "").strip(" .")
+                    speak(phone_control.open_app(app) if app else "Open what on your phone?")
+                elif "call" in low:
+                    number = phone_control.extract_number(low)
+                    if number:
+                        speak(phone_control.call(number))
+                    else:
+                        speak("Say the digits for me. Like: call, 555 123 4567, on my phone.")
+                continue
+
+            if "answer the call" in low or "answer my call" in low:
+                speak(phone_control.answer_call())
+                continue
+
+            if "decline the call" in low or "reject the call" in low or "decline it" in low:
+                speak(phone_control.decline_call())
+                continue
+
+            if "hang up" in low:
+                speak(phone_control.decline_call())
                 continue
 
             if low.startswith("open "):
