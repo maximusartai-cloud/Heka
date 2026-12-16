@@ -75,17 +75,21 @@ Double-click **`register_autostart.bat`**. Reboot. Max is now silently always-on
 The setup registers a **9pm nightly check**: Max speaks up about low disk space and tomorrow's
 reminders. To change the time, edit `register_autostart.bat` (find `21:00`) and run it again.
 
-## Step 7 — Max's voice
+## Max's voice — created, not borrowed
 
-**Easy way (recommended):** double-click **`choose_voice.py`** via right-click → *Open with* →
-*Python*, or run it in a terminal from the max folder: `.venv\Scripts\python choose_voice.py`.
-It lets you preview several natural voices and picks one for Max.
+Max doesn't use a stock voice. His voice file (`models\piper\max-medium.onnx`) was **forged**:
+a neural voice model blended from five real voices with custom weights
+(hfc_male 28% + northern English male 25% + joe 22% + alba 14% + amy 11%) — a voice that
+existed nowhere before, and now belongs only to him. You can hear his first-ever words in
+`voice_samples\max_voice_sample.wav` (or just run him).
 
-**Custom voice (clone a voice):** record/keep a clean 10–20 second sample of the voice you want,
-then in a terminal run: `.venv\Scripts\pip install TTS` and then
-`.venv\Scripts\python create_voice.py "path\to\sample.wav"`. This downloads a bigger local model
-(~2GB, uses 3–4GB RAM while talking, slower on this laptop) and switches Max to that cloned voice.
-To go back to the fast voice, set `backend: piper` in `config.yaml`.
+- Want a different blend? Run `make_max_voice.py` — it re-forges his voice from the weights
+  listed inside (edit them like mixing colors: change a percentage, run, listen, repeat).
+- Prefer one of the originals? `choose_voice.py` lists Max's own voice first, then stock
+  alternatives (ryan, amy, lessac, alba, arlssa).
+- Want a voice cloned from a real person? See the custom-voice option below.
+
+The default is **Max's own voice** — male-leaning, calm, and unique to him.
 
 ## Step 8 — Digital safety tools
 

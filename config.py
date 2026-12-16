@@ -21,7 +21,7 @@ DEFAULTS = {
         "name": "hey_jarvis",
         "threshold": 0.5,
     },
-    "tts": {"backend": "piper", "piper_voice": "en_US-amy-medium", "xtts_speaker_wav": "voice/sample.wav"},
+    "tts": {"backend": "piper", "piper_voice": "max-medium", "xtts_speaker_wav": "voice/sample.wav"},
     "audio": {
         "sample_rate": 16000,
         "block_seconds": 0.8,

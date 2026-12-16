@@ -7,9 +7,10 @@ import yaml
 from tts import PiperTTS
 
 VOICES = [
+    "max-medium",
+    "en_US-ryan-high",
     "en_US-amy-medium",
     "en_US-lessac-medium",
-    "en_US-ryan-high",
     "en_GB-alba-medium",
     "en_US-arlssa-medium",
 ]
@@ -18,7 +19,8 @@ VOICES = [
 def main():
     print("Pick a voice for Max. You will hear a sample of each.\n")
     for i, name in enumerate(VOICES, 1):
-        print(f"  {i}. {name}")
+        label = " <- Max's own voice (created for him)" if name == "max-medium" else ""
+        print(f"  {i}. {name}{label}")
     choice = input("\nType a number (or Enter for 1): ").strip() or "1"
     voice = VOICES[int(choice) - 1]
 

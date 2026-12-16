@@ -6,13 +6,14 @@ from pathlib import Path
 
 import numpy as np
 import requests
-import sounddevice as sd
 
 ROOT = Path(__file__).resolve().parent
 VOICES_DIR = ROOT / "models" / "piper"
 
 
 def _play_wav(path):
+    import sounddevice as sd
+
     with wave.open(str(path), "rb") as wav:
         rate = wav.getframerate()
         data = np.frombuffer(wav.readframes(wav.getnframes()), dtype=np.int16)
@@ -24,11 +25,11 @@ class PiperTTS:
     BASE = "https://huggingface.co/rhasspy/piper-voices/resolve/main"
 
     def __init__(self, voice_name="en_US-amy-medium"):
-        lang, name, quality = voice_name.split("-")
         model_path = VOICES_DIR / f"{voice_name}.onnx"
         if not model_path.exists():
+            lang, name, quality = voice_name.split("-")
             VOICES_DIR.mkdir(parents=True, exist_ok=True)
-            url = f"{BASE}/{lang[:2]}/{lang}/{name}/{quality}/{voice_name}.onnx"
+            url = f"{self.BASE}/{lang[:2]}/{lang}/{name}/{quality}/{voice_name}.onnx"
             for suffix in ("", ".json"):
                 r = requests.get(url + suffix, timeout=300)
                 r.raise_for_status()
@@ -42,7 +43,7 @@ class PiperTTS:
         with self.lock:
             path = Path(tempfile.gettempdir()) / "max_tts.wav"
             with wave.open(str(path), "wb") as wav:
-                self.voice.synthesize(text, wav)
+                self.voice.synthesize_wav(text, wav)
             _play_wav(path)
 
 
