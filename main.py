@@ -2,11 +2,11 @@ import logging
 import sys
 import threading
 from datetime import datetime
-from pathlib import Path
 
 from audio_io import Microphone, record_command
 from brain import Brain
 from config import ROOT, load_config
+from memory import Memory
 from personality import system_prompt
 from reminders import ReminderChecker, ReminderStore, parse_reminder
 from safety import disk_report
@@ -37,7 +37,8 @@ def main():
         with tts_lock:
             tts.speak(text)
 
-    brain = Brain(cfg["ollama"], system_prompt(name))
+    memory = Memory(DATA / "memory.txt")
+    brain = Brain(cfg["ollama"], lambda: system_prompt(name, memory.facts))
     stt = Transcriber(cfg["stt"])
     store = ReminderStore(DATA / "reminders.json")
     ReminderChecker(cfg["reminders"], store, speak).start()
@@ -49,6 +50,25 @@ def main():
     wake = WakeWord(cfg["wake_word"])
     mic.start()
     logging.info("Max started.")
+
+    firstboot = DATA / "firstboot.done"
+    if not firstboot.exists():
+        try:
+            speak(
+                f"Hi there. My name is {name}, and starting today, I live on this laptop. "
+                "I'm your best friend now. I can set reminders for you, keep an eye on your "
+                "computer, and remember everything you tell me about yourself."
+            )
+            speak("So we start as friends. What should I call you?")
+            your_name = stt.transcribe(record_command(mic, cfg["audio"]))
+            if your_name:
+                memory.add(f"my best friend's name is {your_name}")
+                speak(f"Nice to meet you, {your_name}. I won't forget that.")
+            else:
+                speak("No worries, you can tell me later. Just say: remember that my name is...")
+        except Exception:
+            logging.exception("first boot failed")
+        firstboot.touch()
 
     try:
         speak(f"{name} online. Say the wake word to talk to me.")
@@ -84,6 +104,30 @@ def main():
                 state["muted"] = True
                 muted_file.touch()
                 speak("Going quiet. Use the wake word and say unmute to bring me back.")
+                continue
+
+            if "your name" in low or "who are you" in low:
+                speak(
+                    f"I'm {name}. I live on this laptop, I'm your best friend, "
+                    "and I take care of you."
+                )
+                continue
+
+            if "remember that" in low:
+                fact = low.split("remember that", 1)[1].strip(" ,.")
+                if memory.add(fact):
+                    speak("Got it. Locked in.")
+                else:
+                    speak("I caught that you want me to remember something, but not what.")
+                continue
+
+            if "what do you remember" in low or "what do you know about me" in low:
+                speak(memory.describe())
+                continue
+
+            if "forget everything" in low or "wipe your memory" in low:
+                memory.clear()
+                speak("Done. My memory of you is blank. Fresh start.")
                 continue
 
             if "remind me" in low:

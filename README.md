@@ -95,6 +95,22 @@ To go back to the fast voice, set `backend: piper` in `config.yaml`.
 
 ---
 
+## Getting to know each other
+
+The **first time you ever run Max**, he introduces himself and asks what to call you. From then
+on he remembers what you tell him — like a friend does:
+
+| Say this | Max does this |
+|---|---|
+| "Remember that I hate mornings" | saves it forever |
+| "Remember that my sister's birthday is May 3rd" | saves it forever |
+| "What do you remember about me?" | reads back what he knows |
+| "What's your name?" / "Who are you?" | tells you who he is |
+| "Forget everything you know about me" | wipes his memory (fresh start) |
+
+His memory lives in `data\memory.txt` — one fact per line, plain text, never leaves your laptop.
+Everything he remembers is also woven into how he answers you, so he gets more "yours" over time.
+
 ## Changing the wake word
 
 **Option A — use a different pre-built wake word (2 minutes):**

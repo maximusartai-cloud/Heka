@@ -2,16 +2,16 @@ import requests
 
 
 class Brain:
-    def __init__(self, cfg, system_prompt_text):
+    def __init__(self, cfg, system_provider):
         self.host = cfg.get("host", "http://localhost:11434")
         self.model = cfg.get("model", "llama3.2:3b")
         self.keep_alive = cfg.get("keep_alive", "2m")
         self.num_ctx = cfg.get("num_ctx", 2048)
-        self.system = system_prompt_text
+        self.system_provider = system_provider
         self.history = []
 
     def reply(self, text):
-        messages = [{"role": "system", "content": self.system}]
+        messages = [{"role": "system", "content": self.system_provider()}]
         messages += self.history
         messages.append({"role": "user", "content": text})
         r = requests.post(
