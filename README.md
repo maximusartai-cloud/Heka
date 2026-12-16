@@ -95,6 +95,28 @@ To go back to the fast voice, set `backend: piper` in `config.yaml`.
 
 ---
 
+## Changing the wake word
+
+**Option A — use a different pre-built wake word (2 minutes):**
+Open `config.yaml` in Notepad and change the `name` line under `wake_word`. Built-in choices:
+`hey_jarvis`, `hey_mycroft`, `alexa`, `hey_rhodes`, `weather`, `timer`. Say the matching phrase
+(for `hey_mycroft` you say "Hey Mycroft"). Restart Max.
+
+**Option B — train your own "Hey Max" model (free, ~20 min, no coding):**
+1. Go to the openWakeWord repo on GitHub (github.com/dscripka/openWakeWord), open the
+   "Training new models" section in its README, and launch the Colab training notebook
+   (runs free in your browser — you don't need a GPU or your laptop at all).
+2. Set the target phrase to `hey max`, run all the cells, and download the `.tflite` model it
+   produces.
+3. Put the file in `max\models\wakewords\hey_max.tflite`, then set in `config.yaml`:
+   ```yaml
+   wake_word:
+     name: models/wakewords/hey_max.tflite
+     threshold: 0.4
+   ```
+4. Restart Max. If he misses you, lower `threshold` to `0.3`; if he wakes up on his own too
+   often, raise it to `0.6`.
+
 ## Troubleshooting
 
 | Problem | Fix |
