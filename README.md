@@ -16,7 +16,7 @@ And it never leaves your machine.
 
 ## Quick start (Windows)
 
-1. Install **[Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-studio-build-tools/)** with the *C++ desktop* workload, and [CMake](https://cmake.org/download/) — one time only. (Prebuilt releases are coming in v1.1.)
+1. Install **[Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-studio-build-tools/)** with the *C++ desktop* workload, and [CMake](https://cmake.org/download/) — one time only. (Prebuilt releases are coming in v1.2.)
 2. Download this repository: green **Code** button → *Download ZIP* → extract.
 3. Open PowerShell in the extracted folder and run:
 
@@ -24,7 +24,7 @@ And it never leaves your machine.
 powershell -ExecutionPolicy Bypass -File .\installer\Heka-Setup.ps1
 ```
 
-The script installs the engine, a brain fitted to your RAM, its **ears** (speech-to-text, Arabic + English) and its **mouths** (speech-to-voice, English + Arabic), builds the app, and puts a **Heka** shortcut on your desktop.
+The script installs the engine, a brain fitted to your RAM, its **ears** (speech-to-text, ~100 languages understood) and its **mouths** (speech-to-voice, 19 languages spoken), builds the app, and puts a **Heka** shortcut on your desktop.
 
 4. Launch it, press **Ctrl+Alt+J**, and **say its name**. From that moment, it exists.
 
@@ -41,19 +41,28 @@ That's the whole ritual. Then you just talk.
 
 ## What you can say (all by voice)
 
-- Talk normally — ask anything, in English, Egyptian Arabic, or both mixed
+- Talk normally — ask anything, in any language you speak, mixed freely
 - *"Scan yourself"* — a spoken report of the machine it lives on
 - *"Which brain do you run?"* — the model, the depth, and why
 - *"Call yourself ___"* — renaming, by voice
 - *"Be more friendly / be formal / be quieter"* — the persona dial
+- *"Talk formal"* / *"talk normal"* — the strict register (فصحى, formal
+  English) or the easy spoken register (Egyptian colloquial, casual English)
 - *"Wake up with my PC"* / *"stop waking up with my PC"* — startup consent
 - *"Goodbye"* — it hides to the tray, waiting for Ctrl+Alt+J
 
 There are no slash commands because there is no keyboard.
 
-## Bilingual by birth
+## Multilingual by birth
 
-English and **Egyptian Arabic** — real colloquial, not textbook Arabic. It hears both (multilingual ears) and speaks both (separate voices per language, switched automatically to match what it just said).
+It hears about **100 languages** (whisper) and speaks **19 out of the box**
+(English + British accent, Arabic, German, French, Spanish, Italian, Russian,
+Portuguese, Turkish, Mandarin, Japanese, Persian, Greek, Hindi, Ukrainian,
+Vietnamese, Thai, Swahili) — switching voices automatically to match the
+language it just said, in casual or formal register. And it is not a closed
+list: **any Piper voice on Hugging Face** becomes a new tongue in one
+command (`Add-Voice.ps1`), including a **custom voice you train** — set it
+as the main voice and Heka speaks with that voice from then on.
 
 ## Hardware guidance
 

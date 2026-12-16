@@ -3,6 +3,23 @@
 All notable changes to Heka are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - every tongue
+
+### Added
+- **World voice pack** — the installer now brings **19 spoken languages** (English with two accents, Arabic, German, French, Spanish, Italian, Russian, Portuguese, Turkish, Mandarin, Japanese, Persian, Greek, Hindi, Ukrainian, Vietnamese, Thai, Swahili). Every voice is downloaded only if missing.
+- **Any Piper voice, one command** — `installer/Add-Voice.ps1 -Path <voice path>` adds any voice from the piper-voices Hugging Face repository; the engine auto-detects every `.onnx` voice in its folder at startup. The language list is not fixed.
+- **Custom voice slot** — train or obtain a Piper voice, drop the two files in `voice\piper\`, set `voice=<file>` in `soul.ini` (or `Add-Voice.ps1 -Main`): that voice becomes Heka's main voice for its language. Built for a personally-created voice.
+- **Register dial** — *"talk formal"* switches to the strict standard register of whatever language is being spoken (فصحى, formal English, …); *"talk normal"* returns to casual spoken language. Spoken intent `[ACTION:register:formal|normal]`, remembered in `soul.ini`.
+- **Script-based language routing** — the mouth is chosen from the actual characters of each reply (Arabic, Hebrew, Greek, Cyrillic, Devanagari, Bengali, Tamil, Thai, kana, han, hangul, Latin), with English fallback and last-resort first-voice fallback.
+- Ears documentation corrected: whisper hears ~100 languages; replies answer in the user's language whatever it is.
+
+### Changed
+- The mouth picker no longer assumes exactly two voices; voices are scanned, ranked (main voice → language match → English → first found), and used per reply.
+- `VoiceReady` now requires at least one voice of any language, not two specific files.
+
+[1.1.0]: https://github.com/maximusartai-cloud/Max/releases/tag/v1.1.0
+[1.0.0]: https://github.com/maximusartai-cloud/Max/releases/tag/v1.0.0
+
 ## [1.0.0] - first contact
 
 ### Added
@@ -17,5 +34,3 @@ This project follows [Semantic Versioning](https://semver.org/).
 - **Tray presence** — lives in the system tray; left-click or Ctrl+Alt+J starts a voice round; tooltip shows its chosen name; spoken "goodbye" hides it.
 - **Local HTTP brain** — llama.cpp `llama-server` as a hidden local process on port 8317. No cloud, no keys, ever.
 - **Survival speech** — microphone, silence and brain failures are announced by voice, never by a console.
-
-[1.0.0]: https://github.com/maximusartai-cloud/Max/releases/tag/v1.0.0

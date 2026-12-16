@@ -3,7 +3,7 @@
 How every version is proven before it ships. Nothing merges with an unchecked box
 on the current version.
 
-## Automated (GitHub Actions — set up in v1.1)
+## Automated (GitHub Actions — set up in v1.2)
 
 - [ ] Compiles clean: Windows (MSVC), Linux (GCC), macOS (Clang)
 - [ ] Zero warnings with warnings-as-errors on
@@ -28,9 +28,20 @@ on the current version.
 - [ ] English speech → spoken English answer, correct persona tone
 - [ ] Egyptian Arabic speech → Egyptian colloquial back, Arabic voice (not فصحى)
 - [ ] Mixed speech → natural mixed reply
+- [ ] Say *"talk formal"* → Arabic speech now answered in فصحى, English in formal register
+- [ ] Say *"talk normal"* → back to colloquial/casual; it confirms aloud
 - [ ] Replies are SHORT (spoken style) — no lists read aloud, no markdown spoken
 - [ ] First reply after cold start may take ~1 min (brain loading) — later replies fast
 - [ ] Beeps mark start and end of the listening window; no listening happens otherwise
+
+### C2. Many tongues (voice pack)
+- [ ] Speak one sentence each in German, French, Russian, Turkish → answered in the same language, and the VOICE changes per language (German voice for German, etc.)
+- [ ] Speak a language with NO local voice installed (e.g. Polish) → it still answers in that language, spoken with the English fallback voice
+- [ ] `Add-Voice.ps1 -Path "pl/pl_PL/gosia/medium/pl_PL-gosia-medium"` → next Polish reply uses the Polish voice, no restart needed
+
+### C3. Custom voice slot
+- [ ] Drop a custom pair `MyVoice.onnx` + `MyVoice.onnx.json` into `C:\Heka\voice\piper`, add `voice=MyVoice.onnx` to `C:\Heka\soul.ini`, restart → replies in that voice's language use it; other languages keep native voices
+- [ ] Delete/rename the custom file → Heka falls back to the language voice instead of going mute
 
 ### D. Survival
 - [ ] `taskkill /F /IM llama-server.exe` → assistant recovers within ~30 s, says brain is rejoining

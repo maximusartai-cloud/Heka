@@ -1,12 +1,12 @@
 # ============================================================================
-#  Heka v1.0.0 - one-command Windows setup (voice edition)
+#  Heka v1.1.0 - one-command Windows setup (voice edition)
 #
 #  Heka is voice-only. This installs everything it needs to hear and speak:
 #    1. Creates C:\Heka (program, brain\, voice\)
 #    2. Finds or downloads the llama.cpp engine (CPU, no GPU needed)
 #    3. Reads your machine and downloads the brain that FITS it
-#    4. Downloads its ears (whisper.cpp, Arabic + English) and its
-#       mouths (Piper, English + Arabic voices)
+#    4. Downloads its ears (whisper.cpp, ~100 languages understood) and
+#       its mouths (Piper, 19 languages spoken out of the box)
 #    5. Builds Heka from source (needs MSVC Build Tools + CMake)
 #
 #  The naming ritual happens inside the app - by voice, not by typing.
@@ -103,7 +103,7 @@ if (-not (Test-Path "$Voice\ggml-base.bin")) {
 }
 Write-Host "    ears ready" -ForegroundColor Green
 
-# --- 4. mouths (piper, English + Arabic) -------------------------------------
+# --- 4. mouths (piper + world voice pack) ------------------------------------
 Write-Host "==> 4/6 Mouths (text to speech)" -ForegroundColor Cyan
 if (-not (Test-Path "$Voice\piper\piper.exe")) {
     Write-Host "    downloading piper..." -ForegroundColor DarkGray
@@ -113,16 +113,37 @@ if (-not (Test-Path "$Voice\piper\piper.exe")) {
     Remove-Item "$Voice\piper_tmp" -Recurse -Force
     Remove-Item "$Voice\piper.zip" -Force
 }
-if (-not (Test-Path "$Voice\piper\en_US-lessac-medium.onnx")) {
-    Invoke-WebRequest -Uri "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/lessac/medium/en_US-lessac-medium.onnx" -OutFile "$Voice\piper\en_US-lessac-medium.onnx"
-    Invoke-WebRequest -Uri "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json" -OutFile "$Voice\piper\en_US-lessac-medium.onnx.json"
+$VoiceBase = "https://huggingface.co/rhasspy/piper-voices/resolve/main"
+$VoicePack = @(
+    "en/en_US/lessac/medium/en_US-lessac-medium",
+    "en/en_GB/alan/medium/en_GB-alan-medium",
+    "ar/ar_JO/kareem/medium/ar_JO-kareem-medium",
+    "de/de_DE/thorsten/medium/de_DE-thorsten-medium",
+    "fr/fr_FR/siwis/medium/fr_FR-siwis-medium",
+    "es/es_ES/sharvard/medium/es_ES-sharvard-medium",
+    "it/it_IT/paola/medium/it_IT-paola-medium",
+    "ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium",
+    "pt/pt_BR/faber/medium/pt_BR-faber-medium",
+    "tr/tr_TR/dfki/medium/tr_TR-dfki-medium",
+    "zh/zh_CN/huayan/medium/zh_CN-huayan-medium",
+    "ja/ja_JP/hi_fi_captain/medium/ja_JP-hi_fi_captain-medium",
+    "fa/fa_IR/amir/medium/fa_IR-amir-medium",
+    "el/el_GR/rapunzelina/low/el_GR-rapunzelina-low",
+    "hi/hi_IN/pratham/medium/hi_IN-pratham-medium",
+    "uk/uk_UA/ukrainian_tts/medium/uk_UA-ukrainian_tts-medium",
+    "vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium",
+    "th/th_TH/tsync2/medium/th_TH-tsync2-medium",
+    "sw/sw_CD/lanfrica/medium/sw_CD-lanfrica-medium"
+)
+foreach ($vp in $VoicePack) {
+    $vname = ($vp -split "/")[-1]
+    if (-not (Test-Path "$Voice\piper\$vname.onnx")) {
+        Write-Host "    downloading voice $vname..." -ForegroundColor DarkGray
+        Invoke-WebRequest -Uri "$VoiceBase/$vp.onnx" -OutFile "$Voice\piper\$vname.onnx"
+        Invoke-WebRequest -Uri "$VoiceBase/$vp.onnx.json" -OutFile "$Voice\piper\$vname.onnx.json"
+    }
 }
-if (-not (Test-Path "$Voice\piper\ar_JO-kareem-medium.onnx")) {
-    Write-Host "    downloading the Arabic voice..." -ForegroundColor DarkGray
-    Invoke-WebRequest -Uri "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/ar/ar_JO/kareem/medium/ar_JO-kareem-medium.onnx" -OutFile "$Voice\piper\ar_JO-kareem-medium.onnx"
-    Invoke-WebRequest -Uri "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/ar/ar_JO/kareem/medium/ar_JO-kareem-medium.onnx.json" -OutFile "$Voice\piper\ar_JO-kareem-medium.onnx.json"
-}
-Write-Host "    mouths ready (English + Arabic)" -ForegroundColor Green
+Write-Host "    mouths ready (19 languages)" -ForegroundColor Green
 
 # --- 5. source ---------------------------------------------------------------
 Write-Host "==> 5/6 Source" -ForegroundColor Cyan

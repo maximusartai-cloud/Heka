@@ -21,7 +21,16 @@ The unnamed assistant, for PC only.
 
 ---
 
-## v1.1.0 — HANDS-FREE (next)
+## v1.1.0 — EVERY TONGUE (shipped)
+
+- **19 spoken languages out of the box** (world voice pack in the installer)
+- **Any Piper voice addable in one command** (`Add-Voice.ps1`) — the language list is never closed
+- **Custom voice slot** — a personally-trained voice becomes the assistant's main voice
+- **Register dial** — spoken switch between strict/formal (فصحى) and casual/colloquial, in every language
+
+---
+
+## v1.2.0 — HANDS-FREE (next)
 
 - **Prebuilt binaries for every release** (GitHub Actions CI) — buyers stop needing Build Tools entirely; install becomes download → double-click → speak its name
 - Silence detection: stop listening when the user stops talking (replaces the fixed 7 s window)
@@ -32,7 +41,7 @@ The unnamed assistant, for PC only.
 
 ---
 
-## v1.2.0 — A PAST
+## v1.3.0 — A PAST
 
 - Memory across sessions: it remembers facts you tell it (local file, local only)
 - Session journal replay (continuity after restart)

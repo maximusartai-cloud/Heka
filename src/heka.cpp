@@ -1,5 +1,5 @@
 // ============================================================================
-//  HEKA v1.0.0 - the unnamed, self-fitting, offline AI. Voice only.
+//  HEKA v1.1.0 - the unnamed, self-fitting, offline AI. Voice only.
 //
 //  In ancient Egypt, heka was the force that turns a spoken word into
 //  reality. This engine honors that: it has no name until the user SPEAKS
@@ -8,7 +8,10 @@
 //
 //  Interaction model
 //    - Ctrl+Alt+J (or tray click): beep, speak for ~7s, beep, it thinks,
-//      it answers out loud. Arabic + English, mirrored to the speaker.
+//      it answers out loud, in the language you spoke.
+//    - Mouths: every Piper voice found in voice\piper\ is auto-detected
+//      (19 languages ship with the installer; any Piper voice can be
+//      dropped in, including a custom voice set as main in soul.ini).
 //    - First contact: a spoken ritual - name, tone, autostart consent.
 //    - Everything that used to be a command is now a spoken request;
 //      the brain marks the intent and the engine performs it.
@@ -59,6 +62,8 @@ constexpr std::size_t kMaxHistoryMessages = 24;
 std::string g_config_path;
 std::string g_name;
 std::string g_persona = "butler";
+std::string g_register = "normal";
+std::string g_main_voice;
 std::string g_autostart_wanted = "no";
 bool g_first_run = false;
 
@@ -96,6 +101,8 @@ void SaveConfig() {
     std::string out;
     out += "name=" + g_name + "\n";
     out += "persona=" + g_persona + "\n";
+    out += "register=" + g_register + "\n";
+    if (!g_main_voice.empty()) out += "voice=" + g_main_voice + "\n";
     out += "autostart=" + g_autostart_wanted + "\n";
     WriteFileText(g_config_path, out);
 }
@@ -110,6 +117,9 @@ void LoadConfig() {
     g_name = ConfigValue(raw, "name");
     g_persona = ConfigValue(raw, "persona");
     if (g_persona.empty()) g_persona = "butler";
+    g_register = ConfigValue(raw, "register");
+    if (g_register.empty()) g_register = "normal";
+    g_main_voice = ConfigValue(raw, "voice");
     g_autostart_wanted = ConfigValue(raw, "autostart");
     if (g_autostart_wanted.empty()) g_autostart_wanted = "no";
 }
@@ -308,28 +318,92 @@ void ChooseBrain() {
 const std::string kWhisperExe = ConfigDir() + "voice\\whisper-cli.exe";
 const std::string kWhisperModel = ConfigDir() + "voice\\ggml-base.bin";
 const std::string kPiperExe = ConfigDir() + "voice\\piper\\piper.exe";
-const std::string kPiperVoiceEn = ConfigDir() + "voice\\piper\\en_US-lessac-medium.onnx";
-const std::string kPiperVoiceAr = ConfigDir() + "voice\\piper\\ar_JO-kareem-medium.onnx";
+const std::string kPiperDir = ConfigDir() + "voice\\piper\\";
 
 std::atomic<bool> g_voice_busy{false};
 
-bool VoiceReady() {
-    return GetFileAttributesA(kWhisperExe.c_str()) != INVALID_FILE_ATTRIBUTES &&
-           GetFileAttributesA(kWhisperModel.c_str()) != INVALID_FILE_ATTRIBUTES &&
-           GetFileAttributesA(kPiperExe.c_str()) != INVALID_FILE_ATTRIBUTES &&
-           GetFileAttributesA(kPiperVoiceEn.c_str()) != INVALID_FILE_ATTRIBUTES &&
-           GetFileAttributesA(kPiperVoiceAr.c_str()) != INVALID_FILE_ATTRIBUTES;
+bool FileExists(const std::string& p) {
+    return GetFileAttributesA(p.c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 
-bool LooksArabic(const std::string& s) {
+struct VoiceEntry {
+    std::string lang;
+    std::string path;
+};
+
+std::vector<VoiceEntry> g_voices;
+
+std::string AsciiLower(std::string s) {
+    for (char& c : s) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return s;
+}
+
+void ScanVoices() {
+    if (!g_voices.empty()) return;
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA((kPiperDir + "*.onnx").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        std::string file = fd.cFileName;
+        std::size_t us = file.find('_');
+        std::string lang = (us == std::string::npos)
+                               ? std::string("en")
+                               : AsciiLower(file.substr(0, us));
+        g_voices.push_back({lang.substr(0, 2), kPiperDir + file});
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+}
+
+std::string VoiceLangFor(const std::string& s) {
     for (std::size_t i = 0; i + 1 < s.size(); ++i) {
         unsigned char c = static_cast<unsigned char>(s[i]);
-        if ((c == 0xD8 || c == 0xD9) &&
-            (static_cast<unsigned char>(s[i + 1]) & 0xC0) == 0x80) {
-            return true;
+        unsigned char n = static_cast<unsigned char>(s[i + 1]);
+        bool cont = (n & 0xC0) == 0x80;
+        if ((c == 0xD8 || c == 0xD9) && cont) return "ar";
+        if (c == 0xD7 && cont) return "he";
+        if ((c == 0xCE || c == 0xCF) && cont) return "el";
+        if ((c == 0xD0 || c == 0xD1) && cont) return "ru";
+        if (c == 0xE0 && cont) {
+            if (n >= 0xA0 && n <= 0xA5) return "hi";
+            if (n == 0xA6 || n == 0xA7) return "bn";
+            if (n == 0xAE || n == 0xAF) return "ta";
+            if (n == 0xB8 || n == 0xB9) return "th";
+        }
+        if (c == 0xE3 && n >= 0x80 && n <= 0x83) return "ja";
+        if (c >= 0xE4 && c <= 0xEA) return "zh";
+        if (((c == 0xED && n >= 0x80 && n <= 0x9F) || c == 0xEE || c == 0xEF))
+            return "ko";
+    }
+    return "en";
+}
+
+std::string PickVoice(const std::string& text) {
+    ScanVoices();
+    if (g_voices.empty()) return "";
+    std::string lang = VoiceLangFor(text);
+    if (!g_main_voice.empty()) {
+        std::string mp = kPiperDir + g_main_voice;
+        if (FileExists(mp)) {
+            for (const VoiceEntry& v : g_voices) {
+                if (v.path == mp && v.lang == lang) return mp;
+            }
         }
     }
-    return false;
+    for (const VoiceEntry& v : g_voices) {
+        if (v.lang == lang) return v.path;
+    }
+    for (const VoiceEntry& v : g_voices) {
+        if (v.lang == "en") return v.path;
+    }
+    return g_voices[0].path;
+}
+
+bool VoiceReady() {
+    ScanVoices();
+    return FileExists(kWhisperExe) && FileExists(kWhisperModel) &&
+           FileExists(kPiperExe) && !g_voices.empty();
 }
 
 std::string Trimmed(const std::string& s) {
@@ -435,7 +509,8 @@ std::string Transcribe(const std::string& wav_path) {
 }
 
 void Speak(const std::string& text) {
-    std::string voice = LooksArabic(text) ? kPiperVoiceAr : kPiperVoiceEn;
+    std::string voice = PickVoice(text);
+    if (voice.empty()) return;
     std::string tts_wav = ConfigDir() + "heka_reply.wav";
     RunCapture(
         "\"" + kPiperExe + "\" --model \"" + voice +
@@ -625,6 +700,18 @@ std::string PersonaPrompt() {
     return base;
 }
 
+std::string RegisterPrompt() {
+    if (g_register == "formal") {
+        return "Register: FORMAL. Use the strict, standard form of whatever "
+               "language you answer in - Modern Standard Arabic, formal "
+               "English, standard written form of any language. No slang, "
+               "no dialect, no contractions.";
+    }
+    return "Register: CASUAL. Use the natural spoken register of whatever "
+           "language you answer in - Egyptian colloquial for Arabic, easy "
+           "contractions for English. Never stiff textbook phrasing.";
+}
+
 std::string BuildSystemPrompt() {
     return "You are " + g_name +
            ", a fully local AI assistant living on the user's own computer, "
@@ -634,10 +721,9 @@ std::string BuildSystemPrompt() {
            "symbols. You are offline-first: you never claim abilities you do "
            "not have, you never mention companies or other AIs, and you do "
            "not pretend to browse the web. " + PersonaPrompt() + " "
-           "You are natively fluent in English and Egyptian Arabic: mirror "
-           "the user's language; if they speak Arabic, answer in natural "
-           "Egyptian colloquial (never stiff formal Arabic); if they mix, "
-           "mix. The text you receive is a speech transcription and may "
+           "You speak every language you hear: always answer in the same "
+           "language the user spoke, whatever it is. " + RegisterPrompt() + " "
+           "The text you receive is a speech transcription and may "
            "contain recognition errors - interpret generously.\n"
            "\n"
            "INTENT PROTOCOL (replaces all typed commands). When the user "
@@ -647,6 +733,8 @@ std::string BuildSystemPrompt() {
            "something else\n"
            "[ACTION:persona:butler] / [ACTION:persona:friend] / "
            "[ACTION:persona:quiet] - they want a different tone\n"
+           "[ACTION:register:formal] / [ACTION:register:normal] - they asked "
+           "you to talk formal/strict or normal/casual\n"
            "[ACTION:autostart:on] / [ACTION:autostart:off] - they want you "
            "to start (or not) with the PC\n"
            "[ACTION:scan] - they asked for a report on your body/machine\n"
@@ -810,6 +898,23 @@ bool ExecuteIntent(const std::string& tag_inner) {
         }
         return false;
     }
+    if (verb == "register") {
+        if (lv == "formal" || lv == "strict" || lv == "official") {
+            g_register = "formal";
+        } else if (lv == "normal" || lv == "casual" || lv == "relaxed") {
+            g_register = "normal";
+        } else {
+            Speak("Say: talk formal, or talk normal.");
+            return false;
+        }
+        SaveConfig();
+        g_history.clear();
+        g_history.push_back({"system", BuildSystemPrompt()});
+        Speak(g_register == "formal"
+                  ? "Formal register on. I will speak properly, in every language."
+                  : "Back to normal. Easy talk, the way friends do.");
+        return false;
+    }
     if (verb == "autostart") {
         g_autostart_wanted = (lv == "on" || lv == "yes") ? "yes" : "no";
         SaveConfig();
@@ -829,10 +934,11 @@ bool ExecuteIntent(const std::string& tag_inner) {
         return false;
     }
     if (verb == "help") {
-        Speak("Talk to me normally. Ask me anything. You can also say: "
-              "scan yourself, which brain do you run, change your name, "
-              "be more friendly, wake up with my PC or stop doing that, "
-              "or say goodbye to hide me. I stay in the tray.");
+        Speak("Talk to me normally, in any language. Ask me anything. You can "
+              "also say: scan yourself, which brain do you run, change your "
+              "name, be more friendly, talk formal, talk normal, wake up with "
+              "my PC or stop doing that, or say goodbye to hide me. I stay in "
+              "the tray.");
         return false;
     }
     if (verb == "hide") {
