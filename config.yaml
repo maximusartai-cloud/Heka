@@ -2,7 +2,7 @@ assistant_name: Max
 ollama:
   host: http://localhost:11434
   model: llama3.2:3b
-  keep_alive: 2m
+  keep_alive: 15m
   num_ctx: 2048
   num_predict: 180
 stt:
@@ -21,7 +21,7 @@ tts:
 audio:
   sample_rate: 16000
   block_seconds: 0.8
-  silence_seconds: 1.0
+  silence_seconds: 0.7
   max_command_seconds: 12
   energy_threshold: 300
 reminders:

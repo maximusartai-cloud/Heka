@@ -105,7 +105,7 @@ class T01Config(unittest.TestCase):
         self.assertIn("model", cfg["ollama"])
     def test_keep_alive_set(self):
         cfg = config_mod.load_config()
-        self.assertEqual(cfg["ollama"]["keep_alive"], "2m")
+        self.assertEqual(cfg["ollama"]["keep_alive"], "15m")
     def test_ram_adapt_low(self):
         profile = {"ram_gb": 2.0, "is_termux": False}
         cfg = config_mod.load_config()
