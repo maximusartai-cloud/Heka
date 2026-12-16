@@ -117,6 +117,38 @@ full, free up space first. Max's nightly check will warn you when free space dro
 Do **not** install the voice-cloning model (`create_voice.py`) unless you have 7+ GB free —
 it adds roughly 5 GB.
 
+## The syringe: one double-click
+
+**`install_max.bat`** is the whole injection: checks Python and Ollama, builds his private
+environment, installs his organs, grows his ears/voice/brain, wires in autostart + the crash
+watchdog + the nightly check — then wakes him. Double-click it once and the laptop is Max.
+
+## Rest states
+
+| Say | What happens |
+|---|---|
+| "Take 5" / "Take five" | he goes quiet for exactly 5 minutes, then comes back on his own |
+| "Stand by" | fully dormant until you say "Wake up" |
+| "Mute yourself" | stops talking, still listens (say "unmute") |
+| "Go to sleep" / "Goodnight" | the whole laptop sleeps — he *is* the machine, so he sleeps too |
+
+While resting he ignores ideas, news and chatter, but "Wake up" always brings him back.
+
+## Jumping to other devices
+
+Max never abandons the laptop — this is home. But say:
+- **"Jump to my phone"** — if the phone is plugged into USB with file transfer on (and `adb`
+  installed), he packs a travel copy and pushes it to the phone. On the phone: install
+  **Termux** (free), then run `bash /sdcard/Download/Max/phone_setup.sh` — a light phone-side
+  Max wakes up and talks to the laptop's brain over the network. No `adb`? He packs himself
+  into `exports\` and tells you what to do.
+- **"Jump to USB"** / **"Pack yourself"** — he copies a travel pack (code + installer) onto any
+  plugged-in USB stick. Plug it into another PC, run `install_max.bat`, and a second Max wakes
+  up there. Each copy is independent; deleting one never hurts the others.
+
+**Notes:** *"Take a note: buy milk tomorrow"* → saved with a timestamp in `data\notes.txt`;
+*"Read my notes"* reads them back.
+
 ## One with the laptop
 
 Max isn't an app sitting on top — he's wired into the machine:

@@ -17,4 +17,3 @@ echo Done. Max now starts silently at every boot.
 echo   - A watchdog restarts him within 5 minutes if he crashes.
 echo   - A nightly check-in runs at 21:00 (edit the 21:00 in this file to change it).
 echo To undo all of this, run uninstall_autostart.bat.
-pause

@@ -2,9 +2,11 @@ import logging
 import re
 import sys
 import threading
+import time
 from datetime import datetime
 
 import body
+import deploy
 from audio_io import Microphone, record_command
 from brain import Brain
 from config import ROOT, load_config
@@ -91,7 +93,7 @@ def main():
     pending_power = {"action": None}
 
     muted_file = DATA / "muted.flag"
-    state = {"muted": muted_file.exists()}
+    state = {"muted": muted_file.exists(), "standby": False, "nap_until": 0}
 
     mic = Microphone(cfg["audio"])
     wake = WakeWord(cfg["wake_word"])
@@ -125,11 +127,12 @@ def main():
     while True:
         try:
             wake.wait(mic)
+            resting = state["standby"] or time.time() < state["nap_until"]
             news = kb.collect_pending()
-            if news and not state["muted"]:
+            if news and not state["muted"] and not resting:
                 speak("While you were away, I learned something new about " + ", ".join(news[:3]) + ".")
             thought = inner.pop()
-            if thought and not state["muted"]:
+            if thought and not state["muted"] and not resting:
                 say = thought["say"]
                 if thought["skill_idea"]:
                     inner.last_skill_offer = thought["skill_idea"]
@@ -145,10 +148,17 @@ def main():
             now = datetime.now()
 
             if state["muted"]:
-                if "unmute" in low:
+                if "unmute" in low and "volume" not in low:
                     state["muted"] = False
                     muted_file.unlink(missing_ok=True)
                     speak("I'm back.")
+                continue
+
+            if resting:
+                if "wake up" in low:
+                    state["standby"] = False
+                    state["nap_until"] = 0
+                    speak("I'm up. Miss me?")
                 continue
 
             if "shutdown protocol" in low or "kill switch" in low:
@@ -334,6 +344,50 @@ def main():
 
             if low.startswith("open "):
                 speak(body.open_app(low[5:].strip(" .")))
+                continue
+
+            if "take 5" in low or "take five" in low:
+                state["nap_until"] = time.time() + 300
+                speak("Taking five. Back in five minutes.")
+                continue
+
+            if "stand by" in low or "standby" in low:
+                state["standby"] = True
+                speak("Standing by. Say wake up when you need me.")
+                continue
+
+            if "jump" in low and any(
+                w in low for w in ("phone", "usb", "stick", "another", "new device", "other device")
+            ):
+                speak("Packing a copy of myself. I stay here - this is home.")
+                speak(deploy.jump(low))
+                continue
+
+            if "pack yourself" in low or "copy yourself" in low:
+                speak("Packing a travel copy. I never leave this laptop, though.")
+                speak(deploy.jump(low))
+                continue
+
+            if "take a note" in low or "make a note" in low:
+                note = re.sub(r".*?(take a note|make a note)( saying| that)?", "", low).strip(" ,.")
+                if note:
+                    notes_file = DATA / "notes.txt"
+                    with open(notes_file, "a", encoding="utf-8") as fh:
+                        fh.write(f"[{datetime.now().strftime('%Y-%m-%d %H:%M')}] {note}\n")
+                    speak("Noted.")
+                else:
+                    speak("What should the note say?")
+                continue
+
+            if "read my notes" in low or "my notes" in low:
+                notes_file = DATA / "notes.txt"
+                lines = []
+                if notes_file.exists():
+                    lines = [l for l in notes_file.read_text(encoding="utf-8").splitlines() if l.strip()][-4:]
+                if lines:
+                    speak("Your latest notes: " + ". ".join(lines))
+                else:
+                    speak("No notes yet. Say: take a note, then the note.")
                 continue
 
             if "create a skill" in low or "make a skill" in low or "new skill" in low:
