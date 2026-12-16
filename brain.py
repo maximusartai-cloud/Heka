@@ -27,7 +27,7 @@ class Brain:
 
     def _build_messages(self, text, mood_note):
         messages = [{"role": "system", "content": self.system_provider()}]
-        messages += self.history
+        messages += self.history[-8:]
         if mood_note:
             messages.append({"role": "system", "content": mood_note})
         messages.append({"role": "user", "content": text})

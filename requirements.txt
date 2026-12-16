@@ -6,5 +6,3 @@ numpy==1.26.4
 PyYAML==6.0.2
 requests==2.32.3
 psutil==6.1.1
-pycaw==20240210
-comtypes==1.4.8

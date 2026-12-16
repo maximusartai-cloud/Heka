@@ -37,6 +37,8 @@ class SkillManager:
         self.dir = SKILLS_DIR
         self.dir.mkdir(exist_ok=True)
         self.timeout = cfg.get("skills", {}).get("run_timeout_seconds", 45)
+        self.host = cfg.get("ollama", {}).get("host", "http://localhost:11434")
+        self.model = cfg.get("ollama", {}).get("model", "llama3.2:1b")
         self.skills = {}
         self.reload()
 
@@ -117,9 +119,9 @@ class SkillManager:
             return "Tell me what the skill should do. Say: create a skill that..."
         try:
             r = requests.post(
-                "http://localhost:11434/api/generate",
+                f"{self.host}/api/generate",
                 json={
-                    "model": "llama3.2:3b",
+                    "model": self.model,
                     "prompt": CREATE_PROMPT + description,
                     "stream": False,
                     "keep_alive": "2m",

@@ -12,26 +12,14 @@ from pathlib import Path
 
 import numpy as np
 
-import body
-import deploy
-import desktop
 import deviceprobe
-import diary
-import extras
 import guard
-import phone_control
-import quiz as quiz_mod
-import voiceprint as vp
 from audio_io import Microphone, record_command
 from brain import Brain
 from config import ROOT, load_config
-from knowledge import KnowledgeBase
 from memory import Memory
 from mood import detect_mood
 from personality import system_prompt
-from reminders import ReminderChecker, ReminderStore, parse_reminder
-from safety import disk_free_percent, disk_report
-from selfbrain import SelfBrain
 from skills_manager import SkillManager
 from stt import Transcriber
 from tts import make_tts

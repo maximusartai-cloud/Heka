@@ -45,10 +45,11 @@ class ResourceGuard:
 
         try:
             import shutil
+            from pathlib import Path as _Path
 
-            from safety import disk_free_percent
-
-            pct = disk_free_percent()
+            root = _Path.home().anchor or "/"
+            usage = shutil.disk_usage(root)
+            pct = round(usage.free / usage.total * 100, 1)
         except Exception:
             return {"ram": ram, "disk": None, "parked": self.ram_parked}
         if pct <= self.disk_limit and now - self._last_disk_warn > 86400:
