@@ -12,13 +12,9 @@ from config import ROOT, load_config
 from tts import VOICES_DIR, PiperTTS
 
 PARENTS = [
-    ("en_US-hfc_male-medium", 50),
-    ("en_GB-northern_english_male-medium", 45),
-    ("en_US-joe-medium", 40),
-    ("en_US-ryan-high", 60),
-    ("en_US-lessac-medium", 30),
-    ("en_GB-alba-medium", 25),
-    ("en_US-amy-medium", 20),
+    ("en_US-hfc_male-medium", 55),
+    ("en_US-joe-medium", 30),
+    ("en_US-lessac-medium", 15),
 ]
 
 VOICE_NAME = "max-medium"

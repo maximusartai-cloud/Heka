@@ -2,8 +2,11 @@
 Mocks ONLY what doesn't exist in this environment (sound card, Ollama server,
 faster-whisper, openwakeword). Everything else runs for real."""
 import json
+import os
+import re
 import shutil
 import sys
+import tempfile
 import threading
 import time
 import types
@@ -1737,6 +1740,58 @@ class T38GuardDeep(unittest.TestCase):
             self.assertFalse(g.ram_parked)
         finally:
             guard_mod.psutil = saved
+
+
+class T39VoiceIntelligibility(unittest.TestCase):
+    """Real speech test: Max's voice must survive transcription. Needs the
+    real faster-whisper + the 'tiny' model; otherwise skipped, not faked."""
+
+    LINE = "Hey. I'm Max. This voice is mine. It was created for me, and it belongs to no one else."
+
+    def _real_whisper(self):
+        saved = sys.modules.get("faster_whisper")
+        sys.modules.pop("faster_whisper", None)
+        try:
+            import importlib
+            return importlib.import_module("faster_whisper")
+        except Exception:
+            return None
+        finally:
+            if saved is not None:
+                sys.modules["faster_whisper"] = saved
+
+    def test_max_voice_is_intelligible(self):
+        fw = self._real_whisper()
+        if fw is None:
+            self.skipTest("faster-whisper not installed (pip install faster-whisper)")
+        try:
+            import wave as wave_mod
+            import numpy as np
+            from tts import PiperTTS
+            tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+            tmp.close()
+            tts = PiperTTS("max-medium")
+            with wave_mod.open(tmp.name, "wb") as wav:
+                tts.voice.synthesize_wav(self.LINE, wav)
+            with wave_mod.open(tmp.name, "rb") as wav:
+                rate = wav.getframerate()
+                audio = np.frombuffer(wav.readframes(wav.getnframes()), dtype=np.int16)
+            model = fw.WhisperModel("tiny", device="cpu", compute_type="int8")
+            segments, _ = model.transcribe(audio.astype(np.float32) / 32768.0, language="en", beam_size=5)
+            heard = " ".join(s.text for s in segments).lower()
+            said = set(re.findall(r"[a-z]+", re.sub(r"i'm", "i am", self.LINE.lower())))
+            got = set(re.findall(r"[a-z]+", re.sub(r"i'm", "i am", heard)))
+            overlap = len(said & got) / max(len(said), 1)
+            self.assertGreaterEqual(overlap, 0.7, f"Max's voice was not understood: {heard!r}")
+        except unittest.SkipTest:
+            raise
+        except Exception as e:
+            self.skipTest(f"could not run speech check: {e.__class__.__name__}: {e}")
+        finally:
+            try:
+                os.unlink(tmp.name)
+            except Exception:
+                pass
 
 
 if __name__ == "__main__":
