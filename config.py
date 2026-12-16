@@ -9,7 +9,7 @@ DEFAULTS = {
     "assistant_name": "Max",
     "ollama": {
         "host": "http://localhost:11434",
-        "model": "llama3.2:3b",
+        "model": "llama3.2:1b",
         "keep_alive": "2m",
         "num_ctx": 2048,
     },

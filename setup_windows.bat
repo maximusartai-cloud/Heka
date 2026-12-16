@@ -29,7 +29,7 @@ echo Downloading Max's ears, wake word and voice...
 ".venv\Scripts\python.exe" download_models.py
 if errorlevel 1 goto fail
 echo Making sure the brain is available...
-ollama pull llama3.2:3b
+ollama pull llama3.2:1b
 if errorlevel 1 goto fail
 echo.
 echo Setup complete!
