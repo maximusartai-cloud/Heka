@@ -12,7 +12,8 @@ from memory import Memory
 from mood import detect_mood
 from personality import system_prompt
 from reminders import ReminderChecker, ReminderStore, parse_reminder
-from safety import disk_report
+from safety import disk_free_percent, disk_report
+from selfbrain import SelfBrain
 from skills_manager import SkillManager
 from stt import Transcriber
 from tts import make_tts
@@ -64,6 +65,27 @@ def main():
     kb = KnowledgeBase(cfg)
     kb.start()
 
+    def brain_state():
+        try:
+            topics = [p.stem.replace("-", " ") for p in (ROOT / "knowledge").glob("*.md")][:5]
+        except Exception:
+            topics = []
+        return {
+            "friend_name": name,
+            "now": datetime.now().strftime("%A at %H:%M"),
+            "disk_free_percent": round(disk_free_percent(), 1),
+            "upcoming_reminders": [i["text"] for i in store.upcoming(within_hours=24)][:3],
+            "skills": [i["name"] for i in skills.skills.values() if i["ok"]],
+            "memory_facts": memory.facts[-5:],
+            "knowledge_topics": topics,
+        }
+
+    inner = SelfBrain(cfg, brain_state)
+    inner.start()
+
+    YES_ANSWERS = {"yes", "yeah", "yep", "sure", "do it", "build it", "yes please", "go ahead", "ok", "okay"}
+    NO_ANSWERS = {"no", "nope", "not now", "no thanks"}
+
     muted_file = DATA / "muted.flag"
     state = {"muted": muted_file.exists()}
 
@@ -102,6 +124,13 @@ def main():
             news = kb.collect_pending()
             if news and not state["muted"]:
                 speak("While you were away, I learned something new about " + ", ".join(news[:3]) + ".")
+            thought = inner.pop()
+            if thought and not state["muted"]:
+                say = thought["say"]
+                if thought["skill_idea"]:
+                    inner.last_skill_offer = thought["skill_idea"]
+                    say += " Want me to build it?"
+                speak(say)
             audio = record_command(mic, cfg["audio"])
             text = stt.transcribe(audio)
             if not text:
@@ -185,6 +214,54 @@ def main():
             if "unload your brain" in low or "save memory" in low:
                 brain.unload()
                 speak("Brain parked to save memory. Say anything to wake it up.")
+                continue
+
+            bare = low.strip(" .!")
+            if bare in YES_ANSWERS and inner.last_skill_offer:
+                idea = inner.last_skill_offer
+                inner.last_skill_offer = None
+                speak("On it. Give me a moment.")
+                speak(skills.create(idea))
+                continue
+            if bare in NO_ANSWERS and inner.last_skill_offer:
+                inner.last_skill_offer = None
+                speak("Okay. Just an idea then.")
+                continue
+
+            if "on your mind" in low or "any ideas" in low or "what are you thinking" in low:
+                try:
+                    thought = inner.think()
+                except Exception:
+                    logging.exception("inner mind error")
+                    thought = None
+                if thought:
+                    say = thought["say"]
+                    if thought["skill_idea"]:
+                        inner.last_skill_offer = thought["skill_idea"]
+                        say += " Want me to build it?"
+                    speak(say)
+                else:
+                    speak("My mind went blank. Ask me again in a bit.")
+                continue
+
+            if "briefing" in low or "how does today look" in low:
+                now_brief = datetime.now()
+                parts = [f"It's {now_brief.strftime('%A, %I:%M %p').lstrip('0')}."]
+                up = store.upcoming(within_hours=24)
+                if up:
+                    parts.append(f"You have {len(up)} reminder(s) coming, the next is {up[0]['text']}.")
+                else:
+                    parts.append("No reminders coming up.")
+                pct = disk_free_percent()
+                if pct < 15:
+                    parts.append(f"Also, your disk is at {pct:.0f} percent free. Worth a cleanup.")
+                try:
+                    t = inner.think()
+                    if t:
+                        parts.append(t["say"])
+                except Exception:
+                    pass
+                speak(" ".join(parts))
                 continue
 
             if "create a skill" in low or "make a skill" in low or "new skill" in low:

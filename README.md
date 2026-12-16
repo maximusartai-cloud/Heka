@@ -117,6 +117,24 @@ full, free up space first. Max's nightly check will warn you when free space dro
 Do **not** install the voice-cloning model (`create_voice.py`) unless you have 7+ GB free —
 it adds roughly 5 GB.
 
+## Max's own mind
+
+Max has a background inner voice. Every few hours (config: `selfbrain.thought_interval_hours`)
+he looks at your time, disk space, reminders, his skills, and what he remembers about you —
+and thinks of **one** useful thing to offer: a skill idea, a small act of care (water,
+stretch, break), or an observation. Next time you wake him he shares it.
+
+- *"What's on your mind?"* / *"Any ideas?"* — asks his inner voice directly.
+- If his idea is a skill he can build, he ends with *"Want me to build it?"* — just say
+  **"yes"** and he writes, tests and hot-loads it himself. Say "no" and it's dropped.
+- *"Briefing"* or *"How does today look?"* — time, today's reminders, disk warning if needed,
+  and one fresh thought. Great first thing in the morning.
+
+**Why he can't wreck your device:** his inner mind can only *speak*. It cannot delete, move,
+install or change anything. Skills he builds run sandboxed with timeouts and get quarantined
+if broken, and the internet stays locked to the one knowledge reader. Thoughts are offers —
+nothing happens unless you say yes.
+
 ## Max teaches himself
 
 **Skills — he writes his own features, no reboot:**

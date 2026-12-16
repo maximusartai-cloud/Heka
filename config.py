@@ -26,6 +26,7 @@ DEFAULTS = {
     "reminders": {"check_interval_seconds": 20},
     "skills": {"run_timeout_seconds": 45},
     "knowledge": {"enabled": True, "update_interval_hours": 24},
+    "selfbrain": {"thought_interval_hours": 6},
     "safety": {"disk_warn_percent": 10},
 }
 
