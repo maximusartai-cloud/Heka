@@ -245,7 +245,8 @@ def main():
                 speak("Brain parked to save memory. Say anything to wake it up.")
                 continue
 
-            if bare in YES_ANSWERS and inner.last_skill_offer:                idea = inner.last_skill_offer
+            if bare in YES_ANSWERS and inner.last_skill_offer:
+                idea = inner.last_skill_offer
                 inner.last_skill_offer = None
                 speak("On it. Give me a moment.")
                 speak(skills.create(idea))
