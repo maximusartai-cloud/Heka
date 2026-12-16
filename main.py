@@ -1,14 +1,19 @@
 import logging
 import re
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 from datetime import datetime
+from pathlib import Path
 
 import body
 import deploy
 import deviceprobe
+import diary
 import phone_control
+import quiz as quiz_mod
 from audio_io import Microphone, record_command
 from brain import Brain
 from config import ROOT, load_config
@@ -54,19 +59,39 @@ def main():
     tts = make_tts(cfg)
     tts_lock = threading.Lock()
 
-    def speak(text):
+    muted_file = DATA / "muted.flag"
+    state = {
+        "muted": muted_file.exists(),
+        "standby": False,
+        "nap_until": 0,
+        "quiz": None,
+        "leave_confirm": False,
+        "style": None,
+    }
+
+    VOICE_MOODS = {"down": 1.15, "up": 0.92}
+
+    def speak(text, style=None):
+        st = style or state.get("style")
+        length_scale = VOICE_MOODS.get(st, 1.0)
         logging.info("SPEAK: %s", text)
         with tts_lock:
-            tts.speak(text)
+            tts.speak(text, length_scale=length_scale)
 
-    def speak_stream(sentences):
+    def speak_stream(sentences, style=None):
+        st = style or state.get("style")
+        length_scale = VOICE_MOODS.get(st, 1.0)
         logging.info("SPEAK-STREAM: start")
         with tts_lock:
             for sentence in sentences:
-                tts.speak(sentence)
+                tts.speak(sentence, length_scale=length_scale)
 
     memory = Memory(DATA / "memory.txt")
-    brain = Brain(cfg["ollama"], lambda: system_prompt(name, memory.facts))
+
+    def mind_context():
+        return system_prompt(name, memory.facts + diary.recent_entries(2))
+
+    brain = Brain(cfg["ollama"], mind_context)
     stt = Transcriber(cfg["stt"])
     store = ReminderStore(DATA / "reminders.json")
     ReminderChecker(cfg["reminders"], store, speak).start()
@@ -74,6 +99,7 @@ def main():
     kb = KnowledgeBase(cfg)
     kb.start()
     body.watch_battery(speak)
+    diary.start_background(cfg["ollama"])
 
     def brain_state():
         try:
@@ -98,9 +124,6 @@ def main():
     NO_ANSWERS = {"no", "nope", "not now", "no thanks"}
     pending_power = {"action": None}
 
-    muted_file = DATA / "muted.flag"
-    state = {"muted": muted_file.exists(), "standby": False, "nap_until": 0}
-
     mic = Microphone(cfg["audio"])
     if cfg["wake_word"].get("engine", "listen") == "model":
         wake = WakeWord(cfg["wake_word"])
@@ -109,6 +132,31 @@ def main():
     mic.start()
     wake_phrase = cfg["wake_word"].get("phrase", "hey max").split("|")[0]
     logging.info("Max started. Device profile: %s", profile)
+
+    def make_interrupt_checker():
+        try:
+            if isinstance(wake, ListenWakeWord):
+                model = wake.model
+            else:
+                from faster_whisper import WhisperModel
+
+                model = WhisperModel("tiny", device="cpu", compute_type="int8")
+        except Exception:
+            logging.exception("interrupt model unavailable")
+            return None
+
+        def check(audio):
+            segments, _ = model.transcribe(audio, language="en", beam_size=1, without_timestamps=True)
+            text = " ".join(s.text for s in segments).strip().lower()
+            words = text.split()
+            return "stop" in words or "shut up" in text or "be quiet" in text
+
+        return check
+
+    checker = make_interrupt_checker()
+    if checker is not None:
+        tts.mic_queue = mic.q
+        tts.interrupt_checker = checker
 
     firstboot = DATA / "firstboot.done"
     if not firstboot.exists():
@@ -156,6 +204,7 @@ def main():
             low = text.lower()
             bare = low.strip(" .!")
             now = datetime.now()
+            state["style"] = None
 
             if state["muted"]:
                 if "unmute" in low and "volume" not in low:
@@ -169,6 +218,26 @@ def main():
                     state["standby"] = False
                     state["nap_until"] = 0
                     speak("I'm up. Miss me?")
+                continue
+
+            if state["leave_confirm"]:
+                state["leave_confirm"] = False
+                if "goodbye" in low and name.lower() in low:
+                    speak("Okay. Take care of yourself. Goodbye.")
+                    bat = Path(tempfile.gettempdir()) / "max_leave.bat"
+                    bat.write_text(
+                        "@echo off\r\n"
+                        "timeout /t 4 /nobreak >nul\r\n"
+                        "taskkill /F /IM pythonw.exe\r\n"
+                        'schtasks /Delete /F /TN "Max Watchdog"\r\n'
+                        'schtasks /Delete /F /TN "Max Nightly Check"\r\n'
+                        'del "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\start_max.vbs"\r\n'
+                        f'rmdir /s /q "{ROOT}"\r\n',
+                        encoding="utf-8",
+                    )
+                    subprocess.Popen(["cmd", "/c", str(bat)], creationflags=0x00000008)
+                    break
+                speak("Cancelled. I'm staying.")
                 continue
 
             if "shutdown protocol" in low or "kill switch" in low:
@@ -207,6 +276,15 @@ def main():
                 else:
                     pending_power["action"] = None
                     speak("Cancelled.")
+                continue
+
+            if "leave this device" in low or "leave my device" in low or "leave this laptop" in low:
+                state["leave_confirm"] = True
+                speak(
+                    "That removes me from this laptop completely: autostart, watchdog, "
+                    "files, everything, even my memories of you. Say goodbye Max to confirm, "
+                    "or anything else to cancel."
+                )
                 continue
 
             if "your name" in low or "who are you" in low:
@@ -263,6 +341,73 @@ def main():
             if "unload your brain" in low or "save memory" in low:
                 brain.unload()
                 speak("Brain parked to save memory. Say anything to wake it up.")
+                continue
+
+            if state["quiz"] is not None or "quiz me" in low or "test me" in low:
+                qz = state["quiz"]
+                if qz is None:
+                    topic = re.sub(r".*?(quiz me|test me)\s*(on|about)?", "", low).strip(" ,.?")
+                    topic = topic or "general knowledge"
+                    try:
+                        qz = quiz_mod.start_quiz(cfg["ollama"], topic)
+                    except Exception:
+                        logging.exception("quiz start failed")
+                        speak("I couldn't write a quiz on that one. Try another topic.")
+                        continue
+                    state["quiz"] = qz
+                    weak = quiz_mod.last_weak()
+                    opener = f"Last time you struggled with: {weak[0]}. Let's fix that. " if weak else ""
+                    speak(
+                        opener + f"Quiz on {qz['topic']}, {len(qz['questions'])} questions. "
+                        f"Say stop the quiz any time. Question one: {qz['questions'][0]['question']}"
+                    )
+                    continue
+                if "stop the quiz" in low or "end the quiz" in low:
+                    speak(
+                        f"Okay. Score so far: {qz['score']} out of {qz['index']}. "
+                        "We can pick this up later."
+                    )
+                    quiz_mod.save_results(qz["topic"], qz["score"], qz["index"], qz["missed"])
+                    state["quiz"] = None
+                    continue
+                q = qz["questions"][qz["index"]]
+                try:
+                    correct, feedback = quiz_mod.judge_answer(
+                        cfg["ollama"], q["question"], q["answer"], text
+                    )
+                except Exception:
+                    logging.exception("quiz judge failed")
+                    correct, feedback = False, "The answer is: " + q["answer"]
+                if correct:
+                    qz["score"] += 1
+                    speak("Correct. " + feedback)
+                else:
+                    qz["missed"].append(q["question"])
+                    speak("Not quite. The answer is: " + q["answer"])
+                qz["index"] += 1
+                if qz["index"] >= len(qz["questions"]):
+                    quiz_mod.save_results(qz["topic"], qz["score"], len(qz["questions"]), qz["missed"])
+                    speak(f"Quiz done. You scored {qz['score']} out of {len(qz['questions'])}.")
+                    state["quiz"] = None
+                else:
+                    speak(f"Question {qz['index'] + 1}: {qz['questions'][qz['index']]['question']}")
+                continue
+
+            if "what did you hear" in low or "have you been listening" in low:
+                heard = []
+                log_file = LOGS / "max.log"
+                if log_file.exists():
+                    today = now.strftime("%Y-%m-%d")
+                    for line in log_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+                        if "HEARD:" in line and line.startswith(today):
+                            heard.append(line.split("HEARD: ", 1)[1])
+                if heard:
+                    speak(f"Today I heard {len(heard)} things. The last few: " + ". ".join(heard[-5:]))
+                else:
+                    speak(
+                        "I haven't heard anything today. Only the wake word opens my ears, "
+                        "and everything I hear stays in my own log file, on this laptop."
+                    )
                 continue
 
             if bare in YES_ANSWERS and inner.last_skill_offer:
@@ -394,12 +539,12 @@ def main():
             if "jump" in low and any(
                 w in low for w in ("phone", "usb", "stick", "another", "new device", "other device")
             ):
-                speak("Packing a copy of myself. I stay here - this is home.")
+                speak("Packing a full copy of myself. I stay here - this is home.")
                 speak(deploy.jump(low))
                 continue
 
             if "pack yourself" in low or "copy yourself" in low:
-                speak("Packing a travel copy. I never leave this laptop, though.")
+                speak("Packing a full copy. I never leave this laptop, though.")
                 speak(deploy.jump(low))
                 continue
 
@@ -472,7 +617,8 @@ def main():
                 )
                 continue
 
-            mood_note = detect_mood(low)
+            mood_note, style = detect_mood(low)
+            state["style"] = style
             try:
                 speak_stream(brain.reply_stream(text, mood_note))
             except Exception:
@@ -481,6 +627,7 @@ def main():
                     speak_stream(brain.reply_stream(text, mood_note))
                 except Exception:
                     speak("My brain service isn't answering. Make sure Ollama is running.")
+            state["style"] = None
 
         except KeyboardInterrupt:
             break

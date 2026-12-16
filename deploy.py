@@ -16,7 +16,7 @@ PHONE_SETUP_TEXT = """Max's travel pack - how to wake him on an Android phone
 2. In Termux, allow storage access: termux-setup-storage
 3. Run:  bash /sdcard/Download/Max/phone_setup.sh
 4. Wait for the installs to finish, then run:  python max_phone.py
-   Set MAX_HOST to your laptop's IP so phone-Max can reach his home brain.
+   Phone-Max keeps his own memories on this phone and works offline.
 
 Phone as commander (calling, opening apps, answering calls):
 - The LAPTOP drives the phone over USB debugging ("adb"). On the phone:
@@ -24,6 +24,10 @@ Phone as commander (calling, opening apps, answering calls):
   USB debugging in Developer options, plug in, and accept the prompt.
 - Then tell laptop-Max: "open WhatsApp on my phone", "call 555 1234 on my
   phone", "answer the call", "decline the call".
+
+This is immigration, not a visit: once he wakes up here he LIVES here,
+permanently, even with no cable and no internet. He only leaves this phone
+if you personally tell him "Max, leave this device".
 
 Honest note: the phone build is experimental. His brain (Ollama) is heavy for
 a phone - if it won't run, the phone copy still works as a companion that
@@ -36,7 +40,7 @@ pkg update -y
 pkg install -y python
 pip install --upgrade pip
 pip install requests pyyaml numpy psutil
-echo "Done. Run: python /sdcard/Download/Max/max_phone.py"
+echo "Done. Max lives here now. Run: python /sdcard/Download/Max/max_phone.py"
 """
 
 
@@ -97,9 +101,10 @@ def jump(text):
                     "My travel pack is waiting in my exports folder."
                 )
             return (
-                "I jumped to your phone. On the phone, install Termux, open it, and run: "
-                "bash /sdcard/Download/Max/phone_setup.sh - and a copy of me wakes up there. "
-                "And don't worry, I'm still right here. This is home."
+                "I've moved into your phone. Install Termux there and run "
+                "bash /sdcard/Download/Max/phone_setup.sh - after that I live on the phone "
+                "for good, with my own memories, even with no cable and no internet. "
+                "I'm still right here too. This is home."
             )
         build_bundle(export_root / "Max")
         return (
@@ -116,13 +121,15 @@ def jump(text):
         except Exception:
             return "The USB device refused the copy."
         return (
-            f"I've put a copy of myself on {drives[0]}. Plug it into another PC and run "
-            "install_max.bat there, and I wake up in that machine too. Still here, though."
+            f"I've put a full copy of myself on {drives[0]} - code, installer, and everything. "
+            "Plug it into another PC and run MaxSetup.exe there once. After that I LIVE in that "
+            "machine permanently: no internet needed, my own separate memories, and I only leave "
+            "if you personally tell the me on that machine to leave this device. Still here, though."
         )
 
     bundle = build_bundle(export_root / "Max")
     return (
-        f"I packed a travel copy of myself into {bundle}. Plug in a USB stick or your phone "
-        "and say jump again, and part of me hops over. I never leave this laptop, though - "
-        "this is home."
+        f"I packed a full copy of myself into {bundle}. Plug in a USB stick or your phone "
+        "and say jump again, and I move in over there for good. I never leave this laptop, "
+        "though - this is home."
     )

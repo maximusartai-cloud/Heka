@@ -73,7 +73,7 @@ Section "Max core (required)" SEC_CORE
 
   SetOutPath "$INSTDIR"
   DetailPrint "Installing Max's files..."
-  File /r /x .venv /x models /x __pycache__ /x logs /x data /x knowledge /x skills /x exports /x .git /x installer /x .gitignore /x voice_samples /x LICENSE /x MaxSetup.exe *.*
+  File /r /x .venv /x models /x __pycache__ /x logs /x data /x knowledge /x skills /x exports /x .git /x installer /x .gitignore /x voice_samples /x LICENSE *.*
   SetOutPath "$INSTDIR\models\piper"
   File "models/piper/max-medium.onnx"
   File "models/piper/max-medium.onnx.json"
@@ -156,5 +156,4 @@ Section "Uninstall"
   RMDir /r "$SMPROGRAMS\${APPNAME}"
   RMDir /r "$INSTDIR"
   DeleteRegKey HKCU "Software\${APPNAME}"
-  DetailPrint "Max has been removed. He will remember nothing."
-SectionEnd
+  DetailPrint "Max has been removed. He will remember nothing."SectionEnd

@@ -25,7 +25,7 @@ UP_NOTE = (
 def detect_mood(text):
     t = text.lower()
     if any(w in t for w in DOWN_MARKERS):
-        return DOWN_NOTE
+        return DOWN_NOTE, "down"
     if any(w in t for w in UP_MARKERS):
-        return UP_NOTE
-    return None
+        return UP_NOTE, "up"
+    return None, None

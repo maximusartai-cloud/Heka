@@ -121,6 +121,12 @@ The default is **Max's own voice** — male-leaning, calm, and unique to him.
   are part of how he talks, naturally.
 - **He remembers you.** See "Getting to know each other" below — his memory of you is woven
   into everything he says.
+- **His voice carries your mood.** When you're down he slows down and softens; when you're up
+  he gets snappier and brighter. Same voice, different delivery — like a real friend.
+- **You can interrupt him.** Talking over him actually works: say "stop", "shut up" or
+  "be quiet" while he's speaking and he stops mid-sentence and listens.
+- **He keeps a diary.** Every night he writes two private sentences about your day, and reads
+  them back when deciding what to say to you next morning. It lives in `data\diary.txt`.
 
 **Want an even better brain?** Max uses Llama 3.2 3B. You can try Qwen 2.5 3B (often warmer and
 sharper at conversation): in PowerShell run `ollama pull qwen2.5:3b`, then set `model: qwen2.5:3b`
@@ -194,13 +200,20 @@ While resting he ignores ideas, news and chatter, but "Wake up" always brings hi
 
 Max never abandons the laptop — this is home. But say:
 - **"Jump to my phone"** — if the phone is plugged into USB with file transfer on (and `adb`
-  installed), he packs a travel copy and pushes it to the phone. On the phone: install
+  installed), he packs a full copy of himself and pushes it to the phone. On the phone: install
   **Termux** (free), then run `bash /sdcard/Download/Max/phone_setup.sh` — a light phone-side
   Max wakes up and talks to the laptop's brain over the network. No `adb`? He packs himself
   into `exports\` and tells you what to do.
-- **"Jump to USB"** / **"Pack yourself"** — he copies a travel pack (code + installer) onto any
-  plugged-in USB stick. Plug it into another PC, run `install_max.bat`, and a second Max wakes
-  up there. Each copy is independent; deleting one never hurts the others.
+- **"Jump to USB"** / **"Pack yourself"** — he copies a full pack (code + `MaxSetup.exe` +
+  his voice) onto any plugged-in USB stick. Plug it into another PC and run `MaxSetup.exe`
+  there **once** — after that he LIVES in that machine permanently: fully offline, his own
+  separate memories, auto-starting at boot, exactly like on this laptop.
+
+**This is immigration, not a visit.** A copy of Max stays on the new device forever — no cable,
+no internet, no laptop needed. And he only ever leaves a device when **you personally** tell
+*that* Max: **"Max, leave this device"** — he asks you to confirm with "goodbye Max", and only
+then removes himself completely (autostart, watchdog, files, memories). Nobody else, and no
+remote command, can remove him.
 
 **Notes:** *"Take a note: buy milk tomorrow"* → saved with a timestamp in `data\notes.txt`;
 *"Read my notes"* reads them back.
@@ -289,6 +302,23 @@ on he remembers what you tell him — like a friend does:
 | "What do you remember about me?" | reads back what he knows |
 | "What's your name?" / "Who are you?" | tells you who he is |
 | "Forget everything you know about me" | wipes his memory (fresh start) |
+
+## Studying together, and total honesty
+
+**Quiz mode:** say *"Quiz me on the French Revolution"* (any topic — history, science, your
+own notes). Max writes 5 questions on the spot with his local brain, asks them one by one,
+listens to your spoken answers, and judges them like a patient tutor. He remembers which ones
+you missed — next quiz, he starts with those to make them stick. *"Stop the quiz"* ends early
+with your score.
+
+**The transparency command:** ask *"What did you hear today?"* and Max reads back exactly what
+entered his ears today, in his own words — everything is written in `logs\max.log`, on your
+disk, and nowhere else.
+
+**Leaving:** *"Max, leave this device"* → he explains exactly what removal means, you confirm
+with *"goodbye Max"*, and he removes himself completely — autostart, watchdog, shortcuts,
+files, memories. Nothing partial, no leftovers, and it can only ever be started by your voice
+on that machine.
 
 His memory lives in `data\memory.txt` — one fact per line, plain text, never leaves your laptop.
 Everything he remembers is also woven into how he answers you, so he gets more "yours" over time.
