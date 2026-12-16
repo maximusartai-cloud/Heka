@@ -20,8 +20,13 @@ WORD_OPS = [
     (r"\bminus\b", "-"),
     (r"\btimes\b|\bmultiplied by\b|x\b", "*"),
     (r"\bdivided by\b|\bover\b", "/"),
-    (r"\bto the power of\b|\bsquared\b", "**"),
     (r"\bpercent of\b", "/100*"),
+]
+
+WORD_POWERS = [
+    (r"\bto the power of\s*(\d+)\b", r"**\1"),
+    (r"\bsquared\b", "**2"),
+    (r"\bcubed\b", "**3"),
 ]
 
 
@@ -38,6 +43,8 @@ def _eval(node):
 def safe_calculate(text):
     expr = text.lower()
     for pattern, symbol in WORD_OPS:
+        expr = re.sub(pattern, f" {symbol} ", expr)
+    for pattern, symbol in WORD_POWERS:
         expr = re.sub(pattern, f" {symbol} ", expr)
     expr = expr.replace("?", " ").replace(",", "")
     expr = re.sub(r"(what(?:'s| is)|calculate|compute|how much is)", " ", expr)

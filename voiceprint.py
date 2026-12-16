@@ -120,7 +120,8 @@ def pitch_similarity(a, b):
 
 
 def similarity(a, b):
-    return 0.5 * spectral_cosine(a, b) + 0.5 * pitch_similarity(a, b)
+    sim = 0.5 * spectral_cosine(a, b) + 0.5 * pitch_similarity(a, b)
+    return float(min(max(sim, 0.0), 1.0))
 
 
 def load_db():

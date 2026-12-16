@@ -430,7 +430,7 @@ Restart Max after any change. If he misses you with the model engine, lower `thr
 ## Troubleshooting
 
 **Run the full test battery yourself:** open PowerShell in your Max folder and run
-`python tests\test_battery.py` — 216 checks across every module (brain, voice, memory,
+`python tests\test_battery.py` — 293 checks across every module (brain, voice, memory,
 reminders, skills, guard, voice recognition, installer parts). It only mocks what your
 laptop doesn't have (a second speaker), so results are real.
 

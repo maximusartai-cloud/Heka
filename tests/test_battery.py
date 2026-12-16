@@ -1284,5 +1284,460 @@ class T30MainDesktopWiring(unittest.TestCase):
             self.assertTrue(callable(getattr(d, fn, None)), fn)
 
 
+
+
+class T31ConfigDeep(unittest.TestCase):
+    def test_all_default_sections(self):
+        cfg = config_mod.load_config()
+        for section in ("ollama", "stt", "wake_word", "tts", "audio", "reminders", "skills", "knowledge", "selfbrain", "safety"):
+            self.assertIn(section, cfg, section)
+    def test_audio_defaults(self):
+        cfg = config_mod.load_config()
+        self.assertEqual(cfg["audio"]["sample_rate"], 16000)
+        self.assertEqual(cfg["audio"]["block_seconds"], 0.8)
+    def test_energy_threshold_exists(self):
+        cfg = config_mod.load_config()
+        self.assertGreater(cfg["audio"]["energy_threshold"], 0)
+    def test_knowledge_interval(self):
+        cfg = config_mod.load_config()
+        self.assertEqual(cfg["knowledge"]["update_interval_hours"], 24)
+    def test_selfbrain_interval(self):
+        cfg = config_mod.load_config()
+        self.assertEqual(cfg["selfbrain"]["thought_interval_hours"], 6)
+    def test_copy_not_reference(self):
+        a = config_mod.load_config()
+        a["ollama"]["model"] = "changed"
+        b = config_mod.load_config()
+        self.assertNotEqual(b["ollama"]["model"], "changed")
+
+
+class T32BrainDeep(unittest.TestCase):
+    def setUp(self):
+        self.brain = brain_mod.Brain({"host": "http://x", "model": "m", "num_ctx": 1024}, lambda: "SYS")
+    def test_num_ctx_in_payload(self):
+        p = self.brain._payload([], False)
+        self.assertEqual(p["options"]["num_ctx"], 1024)
+    def test_history_between_system_and_user(self):
+        self.brain.history = [{"role": "user", "content": "old"}, {"role": "assistant", "content": "old reply"}]
+        msgs = self.brain._build_messages("new", None)
+        self.assertEqual(msgs[0]["content"], "SYS")
+        self.assertEqual(msgs[1]["content"], "old")
+        self.assertEqual(msgs[-1]["content"], "new")
+    def test_remember_order(self):
+        self.brain.history = []
+        self.brain._remember("q1", "a1")
+        self.assertEqual(self.brain.history[0]["role"], "user")
+        self.assertEqual(self.brain.history[1]["role"], "assistant")
+    def test_remember_empty_reply_skipped(self):
+        self.brain.history = []
+        self.brain._remember("q", "   ")
+        self.assertEqual(self.brain.history, [])
+    def test_reply_stream_finish_on_midstream_error(self):
+        lines = [
+            json.dumps({"message": {"content": "First sentence. "}}).encode(),
+            b"not json at all{{{",
+        ]
+        brain_mod.requests = types.SimpleNamespace(post=lambda *a, **k: fake_response(lines=lines))
+        out = list(self.brain.reply_stream("hi"))
+        self.assertEqual(len(out), 1)
+        self.assertEqual(len(self.brain.history), 2)
+    def test_reply_stream_done_stops(self):
+        lines = [
+            json.dumps({"message": {"content": "A."}}).encode(),
+            json.dumps({"message": {"content": "B."}, "done": True}).encode(),
+            json.dumps({"message": {"content": "NEVER."}}).encode(),
+        ]
+        brain_mod.requests = types.SimpleNamespace(post=lambda *a, **k: fake_response(lines=lines))
+        out = list(self.brain.reply_stream("hi"))
+        self.assertEqual(out, ["A.", "B."])
+    def test_reply_stream_done_top_level_stops_after_tail(self):
+        lines = [
+            json.dumps({"message": {"content": "One"}, "done": False}).encode(),
+            json.dumps({"message": {"content": " two."}, "done": True}).encode(),
+            json.dumps({"message": {"content": "NEVER."}}).encode(),
+        ]
+        brain_mod.requests = types.SimpleNamespace(post=lambda *a, **k: fake_response(lines=lines))
+        out = list(self.brain.reply_stream("hi"))
+        self.assertEqual(out, ["One two."])
+    def test_unload_payload_keep_alive_zero(self):
+        captured = {}
+        def fake_post(url, json=None, **k):
+            captured.update(json)
+            return fake_response({})
+        brain_mod.requests = types.SimpleNamespace(post=fake_post, RequestException=Exception)
+        self.brain.unload()
+        self.assertEqual(captured.get("keep_alive"), 0)
+    def test_history_trim_keeps_pairs(self):
+        for i in range(10):
+            self.brain._remember(f"q{i}", f"a{i}")
+        self.assertEqual(self.brain.history[0]["role"], "user")
+        self.assertEqual(self.brain.history[-1]["role"], "assistant")
+
+
+class T33ExtrasProperty(unittest.TestCase):
+    def _calc_ok(self, expr, expected):
+        ok, r = extras.safe_calculate(expr)
+        self.assertTrue(ok, expr)
+        self.assertEqual(float(r), float(expected), expr)
+    def test_random_expressions(self):
+        import random
+        random.seed(42)
+        for _ in range(20):
+            a = random.randint(1, 50)
+            b = random.randint(1, 20)
+            op = random.choice(["plus", "minus", "times"])
+            expected = {"plus": a + b, "minus": a - b, "times": a * b}[op]
+            self._calc_ok(f"what's {a} {op} {b}", expected)
+    def test_negative_result(self):
+        ok, r = extras.safe_calculate("calculate 3 minus 10")
+        self.assertTrue(ok)
+        self.assertEqual(float(r), -7.0)
+    def test_decimals(self):
+        ok, r = extras.safe_calculate("what's 2.5 plus 2.5")
+        self.assertTrue(ok)
+        self.assertEqual(float(r), 5.0)
+    def test_squared(self):
+        ok, r = extras.safe_calculate("what's 9 squared")
+        self.assertTrue(ok)
+        self.assertEqual(float(r), 81.0)
+    def test_multi_word_op(self):
+        ok, r = extras.safe_calculate("calculate 6 multiplied by 7")
+        self.assertTrue(ok)
+        self.assertEqual(float(r), 42.0)
+    def test_no_division_by_zero_crash(self):
+        ok, r = extras.safe_calculate("what's 5 divided by 0")
+        self.assertFalse(ok)
+    def test_parse_duration_plural_singular(self):
+        self.assertEqual(extras.parse_duration("1 minute"), 60.0)
+        self.assertEqual(extras.parse_duration("5 minutes"), 300.0)
+    def test_parse_duration_float(self):
+        self.assertEqual(extras.parse_duration("1.5 hours"), 5400.0)
+    def test_parse_duration_priority_minutes_over_seconds(self):
+        self.assertEqual(extras.parse_duration("90 seconds"), 90.0)
+    def test_spell_upper(self):
+        self.assertEqual(extras.spell_word("SPELL hello"), "Hello: H, E, L, L, O.")
+    def test_spell_the_word(self):
+        self.assertEqual(extras.spell_word("spell the word dog"), "Dog: D, O, G.")
+    def test_fmt_zero(self):
+        self.assertEqual(extras.fmt_seconds(0), "0 seconds")
+    def test_fmt_one_minute(self):
+        self.assertEqual(extras.fmt_seconds(60), "1 minute")
+
+
+class T34VoiceprintDeep(unittest.TestCase):
+    def setUp(self):
+        self.db = vp.DB
+        self.backup = self.db.read_bytes() if self.db.exists() else None
+        vp.forget_all()
+    def tearDown(self):
+        vp.forget_all()
+        if self.backup is not None:
+            self.db.write_bytes(self.backup)
+    def test_multi_speaker_db(self):
+        vp.enroll("alice", np_random_tone(22050, freq=110, seconds=2.0), 22050)
+        vp.enroll("bob", np_random_tone(22050, freq=220, seconds=2.0), 22050)
+        name, _ = vp.identify(np_random_tone(22050, freq=112, seconds=2.0), 22050)
+        self.assertEqual(name, "alice")
+        name2, _ = vp.identify(np_random_tone(22050, freq=218, seconds=2.0), 22050)
+        self.assertEqual(name2, "bob")
+    def test_reenroll_averages(self):
+        vp.enroll("alice", np_random_tone(22050, freq=110, seconds=2.0), 22050)
+        self.assertTrue(vp.enroll("alice", np_random_tone(22050, freq=111, seconds=2.0), 22050))
+        names, specs, f0s = vp.load_db()
+        self.assertEqual(names.count("alice"), 1)
+        self.assertEqual(len(specs), 1)
+    def test_corrupt_db_returns_empty(self):
+        self.db.write_bytes(b"garbage not npz")
+        names, specs, f0s = vp.load_db()
+        self.assertEqual(names, [])
+        self.assertEqual(specs.shape[0], 0)
+    def test_identify_on_empty_db(self):
+        name, sim = vp.identify(np_random_tone(22050, freq=110, seconds=2.0), 22050)
+        self.assertIsNone(name)
+        self.assertIsNone(sim)
+    def test_enroll_too_short_fails(self):
+        self.assertFalse(vp.enroll("x", [0.1] * 50, 16000))
+    def test_silence_not_enrolled(self):
+        self.assertFalse(vp.enroll("x", np.zeros(32000, dtype=np.int16), 22050))
+    def test_similarity_bounds(self):
+        a = vp.embed(np_random_tone(22050, freq=110, seconds=2.0), 22050)
+        b = vp.embed(np_random_tone(22050, freq=300, seconds=2.0), 22050)
+        for pair in [(a, a), (a, b)]:
+            sim = vp.similarity(*pair)
+            self.assertGreaterEqual(sim, 0.0)
+            self.assertLessEqual(sim, 1.0)
+    def test_identical_audio_full_score(self):
+        e = vp.embed(np_random_tone(22050, freq=150, seconds=2.0), 22050)
+        self.assertGreater(vp.similarity(e, e), 0.99)
+    def test_piper_max_vs_joe(self):
+        t1 = tts_mod.PiperTTS("max-medium")
+        t2 = tts_mod.PiperTTS("en_US-joe-medium")
+        with wave.open("/tmp/_vp_mi.wav", "wb") as w:
+            t1.voice.synthesize_wav("The quick brown fox jumps over the lazy dog.", w)
+        with wave.open("/tmp/_vp_ji.wav", "wb") as w:
+            t2.voice.synthesize_wav("The quick brown fox jumps over the lazy dog.", w)
+        with wave.open("/tmp/_vp_mi.wav", "rb") as w:
+            a = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16); sr1 = w.getframerate()
+        with wave.open("/tmp/_vp_ji.wav", "rb") as w:
+            b = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16); sr2 = w.getframerate()
+        ea, eb = vp.embed(a, sr1), vp.embed(b, sr2)
+        self.assertLess(vp.similarity(ea, eb), vp.SIMILAR)
+    def test_forget_all_removes_db(self):
+        vp.enroll("x", np_random_tone(22050, freq=110, seconds=2.0), 22050)
+        vp.forget_all()
+        self.assertFalse(self.db.exists())
+
+
+class T35DataModulesDeep(unittest.TestCase):
+    def test_reminder_midnight_rollover(self):
+        now = datetime(2026, 12, 16, 23, 30)
+        due, what = reminders_mod.parse_reminder("remind me to sleep at 6am", now)
+        self.assertEqual(datetime.fromisoformat(due).day, 17)
+    def test_reminder_12am(self):
+        now = datetime(2026, 12, 16, 14, 0)
+        due, _ = reminders_mod.parse_reminder("remind me to sleep at 12am", now)
+        d = datetime.fromisoformat(due)
+        self.assertEqual((d.hour, d.day), (0, 17))
+    def test_reminder_12pm(self):
+        now = datetime(2026, 12, 16, 9, 0)
+        due, _ = reminders_mod.parse_reminder("remind me to eat at 12pm", now)
+        self.assertEqual(datetime.fromisoformat(due).hour, 12)
+    def test_reminder_noon_future_stays_today(self):
+        now = datetime(2026, 12, 16, 9, 0)
+        due, _ = reminders_mod.parse_reminder("remind me to run at 3pm", now)
+        self.assertEqual(datetime.fromisoformat(due).day, 16)
+    def test_reminder_minutes_and_text(self):
+        due, what = reminders_mod.parse_reminder("remind me to take pills in 45 minutes", datetime(2026, 12, 16, 8, 0))
+        self.assertEqual(what, "take pills")
+    def test_store_describe_with_items(self):
+        store = reminders_mod.ReminderStore(ROOT / "data" / "_test_rem.json")
+        store.items = []
+        due = (datetime.now() + timedelta(hours=1)).isoformat(timespec="seconds")
+        store.add(due, "stretch")
+        self.assertIn("stretch", store.describe())
+        store.items = []
+        store.save()
+        store.path.unlink(missing_ok=True)
+    def test_upcoming_filters_far(self):
+        store = reminders_mod.ReminderStore(ROOT / "data" / "_test_rem.json")
+        store.items = []
+        far = (datetime.now() + timedelta(hours=100)).isoformat(timespec="seconds")
+        near = (datetime.now() + timedelta(hours=1)).isoformat(timespec="seconds")
+        store.add(far, "far")
+        store.add(near, "near")
+        within = store.upcoming(within_hours=24)
+        self.assertEqual([i["text"] for i in within], ["near"])
+        store.items = []
+        store.save()
+        store.path.unlink(missing_ok=True)
+    def test_memory_describe_last_six(self):
+        mem = memory_mod.Memory(ROOT / "data" / "_test_mem2.txt")
+        mem.clear()
+        for i in range(10):
+            mem.add(f"fact number {i}")
+        desc = mem.describe()
+        self.assertIn("fact number 9", desc)
+        self.assertNotIn("fact number 0", desc)
+        mem.clear()
+        mem.path.unlink(missing_ok=True)
+    def test_memory_unicode(self):
+        mem = memory_mod.Memory(ROOT / "data" / "_test_mem3.txt")
+        mem.clear()
+        self.assertTrue(mem.add("likes caf\u00e9 and na\u00efve stuff"))
+        mem2 = memory_mod.Memory(mem.path)
+        self.assertTrue(any("caf" in f for f in mem2.facts))
+        mem.clear()
+        mem.path.unlink(missing_ok=True)
+    def test_knowledge_recall_scores_multiword(self):
+        kb = knowledge_mod.KnowledgeBase({"knowledge": {"enabled": False}})
+        f1 = kb.dir / "_test_ww_cat.md"
+        f1.write_text("t\n---\nthe cat sat on the mat with a bat", encoding="utf-8")
+        f2 = kb.dir / "_test_ww_dog.md"
+        f2.write_text("t\n---\nthe dog ran in the fog", encoding="utf-8")
+        out = kb.recall("cat mat bat")
+        self.assertIn("cat", out)
+        f1.unlink(); f2.unlink()
+    def test_knowledge_slug_long(self):
+        kb = knowledge_mod.KnowledgeBase({"knowledge": {"enabled": False}})
+        f = kb._topic_file("This is a very long topic name that goes on and on and on")
+        self.assertLessEqual(len(f.stem), 50)
+    def test_diary_multi_day_order(self):
+        dfile = ROOT / "data" / "diary.txt"
+        backup = dfile.read_text() if dfile.exists() else None
+        try:
+            dfile.write_text("[2026-12-14] day one.\n[2026-12-15] day two.\n", encoding="utf-8")
+            entries = diary_mod.recent_entries(2)
+            self.assertEqual(entries[-1], "[2026-12-15] day two.")
+            self.assertEqual(entries[0], "[2026-12-14] day one.")
+        finally:
+            if backup is None:
+                dfile.unlink(missing_ok=True)
+            else:
+                dfile.write_text(backup)
+    def test_diary_n_bigger_than_entries(self):
+        dfile = ROOT / "data" / "diary.txt"
+        backup = dfile.read_text() if dfile.exists() else None
+        try:
+            dfile.write_text("[2026-12-14] only one.\n", encoding="utf-8")
+            self.assertEqual(len(diary_mod.recent_entries(5)), 1)
+        finally:
+            if backup is None:
+                dfile.unlink(missing_ok=True)
+            else:
+                dfile.write_text(backup)
+
+
+class T36ShippedArtifacts(unittest.TestCase):
+    def test_installer_exists_and_big(self):
+        f = ROOT / "MaxSetup.exe"
+        self.assertTrue(f.exists())
+        self.assertGreater(f.stat().st_size, 50 * 1024 * 1024)
+    def test_nsi_has_confirmations(self):
+        nsi = (ROOT / "installer" / "max_setup.nsi").read_text()
+        self.assertIn("MUI_PAGE_WELCOME", nsi)
+        self.assertIn("MUI_UNPAGE_CONFIRM", nsi)
+        self.assertIn("CopyFiles", nsi)
+    def test_nsi_installs_voice(self):
+        nsi = (ROOT / "installer" / "max_setup.nsi").read_text()
+        self.assertIn("max-medium.onnx", nsi)
+    def test_vbs_silent_start(self):
+        vbs = (ROOT / "start_max.vbs").read_text()
+        self.assertTrue("vbHide" in vbs or "run" in vbs.lower())
+    def test_watchdog_references_task(self):
+        wd = (ROOT / "watchdog.bat").read_text()
+        self.assertTrue("schtasks" in wd.lower() or "python" in wd.lower())
+    def test_uninstall_script_exists(self):
+        self.assertTrue((ROOT / "uninstall_autostart.bat").exists())
+    def test_setup_text_mentions_leave_command(self):
+        self.assertIn("leave this device", deploy_mod.PHONE_SETUP_TEXT)
+    def test_setup_text_immigration(self):
+        self.assertIn("immigration", deploy_mod.PHONE_SETUP_TEXT.lower())
+    def test_widget_script_executable_line(self):
+        sh = (ROOT / "android" / "max_widget.sh").read_text()
+        self.assertIn("#!/data/data/com.termux", sh)
+    def test_boot_script_backgrounds(self):
+        sh = (ROOT / "android" / "max_boot.sh").read_text()
+        self.assertIn("&", sh)
+    def test_readme_covers_new_powers(self):
+        r = (ROOT / "README.md").read_text()
+        low = r.lower()
+        for phrase in ("quiz", "jump", "leave this device", "focus mode", "water mode", "screenshot", "brightness", "recycle bin"):
+            self.assertIn(phrase, low, phrase)
+    def test_readme_test_count_current(self):
+        r = (ROOT / "README.md").read_text()
+        self.assertIn("293", r)
+
+
+class T37RuntimeDeep(unittest.TestCase):
+    def test_audio_drain_empty(self):
+        mic = audio_io.Microphone({"sample_rate": 16000})
+        self.assertEqual(mic.drain(), 0)
+    def test_audio_record_mixed(self):
+        class FakeMic:
+            rate = 16000
+            block = 12800
+            def frames(self):
+                yield np.zeros(12800, dtype=np.int16)
+                yield np.full(12800, 1000, dtype=np.int16)
+                yield np.full(12800, 1000, dtype=np.int16)
+                yield np.zeros(12800, dtype=np.int16)
+                yield np.zeros(12800, dtype=np.int16)
+        out = audio_io.record_command(FakeMic(), {"energy_threshold": 300, "silence_seconds": 0.5, "max_command_seconds": 12, "no_speech_seconds": 4})
+        self.assertGreater(out.size, 0)
+    def test_tts_long_text(self):
+        t = tts_mod.PiperTTS("max-medium")
+        self.assertFalse(t.speak("This is a much longer sentence to test that the synthesizer handles longer input without any trouble at all."))
+    def test_tts_special_chars(self):
+        t = tts_mod.PiperTTS("max-medium")
+        self.assertFalse(t.speak("Wait... what?! Yes - it's 100% ready, isn't it?"))
+    def test_tts_extreme_scales(self):
+        t = tts_mod.PiperTTS("max-medium")
+        self.assertFalse(t.speak("Speed test.", length_scale=1.3))
+        self.assertFalse(t.speak("Speed test.", length_scale=0.8))
+    def test_tts_no_checker_interrupt_false(self):
+        t = tts_mod.PiperTTS("max-medium")
+        self.assertFalse(t.speak("No mic attached test."))
+    def test_skills_reload_removes_deleted(self):
+        sm = skills_mod.SkillManager({"skills": {"run_timeout_seconds": 10}})
+        tmp = Path("/tmp/max_skills_reload_test")
+        tmp.mkdir(exist_ok=True)
+        orig = sm.dir
+        sm.dir = tmp
+        try:
+            f = tmp / "temp_skill.py"
+            f.write_text('NAME = "temp skill"\nTRIGGER = ["temp trigger"]\ndef handle(text):\n    return "x"\n', encoding="utf-8")
+            sm.reload()
+            self.assertIn("temp_skill", sm.skills)
+            f.unlink()
+            sm.reload()
+            self.assertNotIn("temp_skill", sm.skills)
+        finally:
+            sm.dir = orig
+            shutil.rmtree(tmp, ignore_errors=True)
+    def test_skills_empty_trigger_ignored(self):
+        sm = skills_mod.SkillManager({"skills": {"run_timeout_seconds": 10}})
+        tmp = Path("/tmp/max_skills_et_test")
+        tmp.mkdir(exist_ok=True)
+        orig = sm.dir
+        sm.dir = tmp
+        try:
+            f = tmp / "emptytrig.py"
+            f.write_text('NAME = "et"\nTRIGGER = ["", "real one"]\ndef handle(text):\n    return "x"\n', encoding="utf-8")
+            sm.reload()
+            self.assertIsNone(sm.match("nothing matches this at all"))
+            self.assertIsNotNone(sm.match("say real one please"))
+        finally:
+            sm.dir = orig
+            shutil.rmtree(tmp, ignore_errors=True)
+    def test_diary_start_background_thread_safe(self):
+        cfg = {"model": "m"}
+        diary_mod.start_background(cfg)
+        time.sleep(0.1)
+    def test_selfbrain_interval_floor(self):
+        sb = selfbrain_mod.SelfBrain({"ollama": {}, "selfbrain": {"thought_interval_hours": 0}}, lambda: {})
+        self.assertGreaterEqual(sb.interval, 3600)
+
+
+class T38GuardDeep(unittest.TestCase):
+    def test_disk_none_when_safety_broken(self):
+        import safety as safety_mod
+        saved_psutil = guard_mod.psutil
+        guard_mod.psutil = types.SimpleNamespace(virtual_memory=lambda: types.SimpleNamespace(percent=50))
+        saved_disk = safety_mod.disk_free_percent
+        def boom():
+            raise RuntimeError("no disk")
+        safety_mod.disk_free_percent = boom
+        g = guard_mod.ResourceGuard({"safety": {"ram_pause_percent": 88}}, types.SimpleNamespace(unload=lambda: None), lambda s: None)
+        try:
+            r = g.check_once()
+        finally:
+            guard_mod.psutil = saved_psutil
+            safety_mod.disk_free_percent = saved_disk
+        self.assertIsNone(r["disk"])
+        self.assertFalse(r["parked"])
+    def test_speak_failure_swallowed(self):
+        def boom(s):
+            raise RuntimeError("no speaker")
+        g = guard_mod.ResourceGuard({"safety": {"ram_pause_percent": -1}}, types.SimpleNamespace(unload=lambda: None), boom)
+        try:
+            g.check_once()
+        except RuntimeError:
+            self.fail("guard should swallow speak errors")
+    def test_defaults_sane(self):
+        g = guard_mod.ResourceGuard({}, types.SimpleNamespace(unload=lambda: None), lambda s: None)
+        self.assertEqual(g.ram_limit, 88)
+        self.assertEqual(g.disk_limit, 5)
+    def test_ram_hysteresis(self):
+        saved = guard_mod.psutil
+        guard_mod.psutil = types.SimpleNamespace(virtual_memory=lambda: types.SimpleNamespace(percent=70))
+        g = guard_mod.ResourceGuard({"safety": {"ram_pause_percent": 88}}, types.SimpleNamespace(unload=lambda: None), lambda s: None)
+        try:
+            g.ram_parked = True
+            g.check_once()
+            self.assertFalse(g.ram_parked)
+        finally:
+            guard_mod.psutil = saved
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
