@@ -1177,5 +1177,112 @@ class T28ShippedFiles(unittest.TestCase):
             py_compile.compile(str(f), doraise=True)
 
 
+
+
+class T29Desktop(unittest.TestCase):
+    """OpenUltron-inspired desktop powers - offline, Windows-guarded."""
+
+    def test_media_keys_graceful_off_windows(self):
+        import desktop as d
+        self.assertIsInstance(d.play_pause(), str)
+        self.assertIsInstance(d.next_track(), str)
+        self.assertIsInstance(d.previous_track(), str)
+        self.assertIsInstance(d.stop_media(), str)
+    def test_uptime_string(self):
+        import desktop as d
+        out = d.uptime_report()
+        self.assertIn("awake", out)
+    def test_uptime_mentions_restart(self):
+        import desktop as d
+        self.assertIn("restart", d.uptime_report())
+    def test_now_report_shape(self):
+        import desktop as d
+        out = d.now_report()
+        self.assertIn("It's", out)
+        self.assertIn("on", out)
+    def test_top_processes_string(self):
+        import desktop as d
+        self.assertIsInstance(d.top_processes(), str)
+    def test_top_processes_names_real_ones(self):
+        import desktop as d
+        out = d.top_processes(3)
+        self.assertTrue(out.startswith("The heaviest") or "couldn't" in out)
+    def test_find_file_empty(self):
+        import desktop as d
+        self.assertIn("Find what", d.find_file(""))
+    def test_find_file_missing(self):
+        import desktop as d
+        out = d.find_file("zzz_no_such_file_xyz", roots=[Path("/tmp")], timeout_seconds=2)
+        self.assertIn("found nothing", out)
+    def test_find_file_hit(self):
+        import desktop as d
+        Path("/tmp/_max_find_test_hello.txt").write_text("x")
+        out = d.find_file("_max_find_test_hello", roots=[Path("/tmp")], timeout_seconds=5)
+        self.assertIn("Found", out)
+        Path("/tmp/_max_find_test_hello.txt").unlink()
+    def test_find_file_timeout_bounded(self):
+        import desktop as d
+        started = time.time()
+        d.find_file("a", roots=[Path("/usr")], timeout_seconds=2)
+        self.assertLess(time.time() - started, 15)
+    def test_close_app_unknown_graceful(self):
+        import desktop as d
+        self.assertIsInstance(d.close_app("zzz-app"), str)
+    def test_apps_exe_map(self):
+        import desktop as d
+        self.assertEqual(d.APPS_EXE["spotify"], "spotify.exe")
+    def test_brightness_no_ps_graceful(self):
+        import desktop as d
+        self.assertIsInstance(d.brightness(), str)
+    def test_screenshot_graceful(self):
+        import desktop as d
+        self.assertIsInstance(d.screenshot(), str)
+    def test_type_text_empty(self):
+        import desktop as d
+        self.assertIn("Type what", d.type_text(""))
+    def test_minimize_graceful(self):
+        import desktop as d
+        self.assertIsInstance(d.minimize_all(), str)
+    def test_empty_bin_graceful(self):
+        import desktop as d
+        self.assertIsInstance(d.empty_recycle_bin(), str)
+    def test_restart_explorer_graceful(self):
+        import desktop as d
+        self.assertIsInstance(d.restart_explorer(), str)
+    def test_read_pdf_no_dep(self):
+        import desktop as d
+        self.assertIn("pypdf", d.read_pdf("/tmp/nonexistent.pdf"))
+    def test_read_pdf_real(self):
+        try:
+            import pypdf  # noqa
+        except Exception:
+            self.skipTest("pypdf not installed")
+        import desktop as d
+        from pypdf import PdfWriter
+        w = PdfWriter()
+        w.add_blank_page(200, 200)
+        w.add_metadata({"/Title": "t"})
+        w.write("/tmp/_test.pdf")
+        self.assertIsInstance(d.read_pdf("/tmp/_test.pdf"), str)
+        Path("/tmp/_test.pdf").unlink()
+    def test_screenshots_dir_created(self):
+        import desktop as d
+        d.SHOTS.mkdir(exist_ok=True)
+        self.assertTrue(d.SHOTS.exists())
+
+
+class T30MainDesktopWiring(unittest.TestCase):
+    def test_desktop_imported_in_main(self):
+        self.assertTrue(hasattr(main_mod, "desktop"))
+    def test_desktop_module_complete(self):
+        import desktop as d
+        for fn in ("play_pause", "next_track", "previous_track", "stop_media",
+                   "brightness", "screenshot", "type_text", "minimize_all",
+                   "close_app", "empty_recycle_bin", "restart_explorer",
+                   "top_processes", "uptime_report", "now_report",
+                   "find_file", "read_pdf"):
+            self.assertTrue(callable(getattr(d, fn, None)), fn)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

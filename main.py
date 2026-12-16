@@ -14,6 +14,7 @@ import numpy as np
 
 import body
 import deploy
+import desktop
 import deviceprobe
 import diary
 import extras
@@ -80,6 +81,7 @@ def main():
         "rate": 1.0,
         "focus_until": 0,
         "water_mode": False,
+        "pending_desktop": None,
     }
 
     VOICE_MOODS = {"down": 1.15, "up": 0.92}
@@ -673,6 +675,111 @@ def main():
             if "battery saver" in low or "save battery" in low:
                 brain.unload()
                 speak("Battery saver: my brain's parked and I'll keep quiet. Say anything to bring me back.")
+                continue
+
+            if state["pending_desktop"] == "empty bin":
+                state["pending_desktop"] = None
+                if bare in YES_ANSWERS:
+                    speak(desktop.empty_recycle_bin())
+                else:
+                    speak("Left it alone.")
+                continue
+
+            if state["pending_desktop"] == "restart explorer":
+                state["pending_desktop"] = None
+                if bare in YES_ANSWERS:
+                    speak(desktop.restart_explorer())
+                else:
+                    speak("Left the taskbar alone.")
+                continue
+
+            if "empty the recycle bin" in low or "empty recycle bin" in low or "clear the recycle bin" in low:
+                state["pending_desktop"] = "empty bin"
+                speak("That permanently deletes everything in the recycle bin. Say yes to empty it.")
+                continue
+
+            if "restart the taskbar" in low or "restart explorer" in low or "taskbar is frozen" in low:
+                state["pending_desktop"] = "restart explorer"
+                speak("That restarts the Windows taskbar - quick and safe, but say yes to confirm.")
+                continue
+
+            if "what time is it" in low or "what's the time" in low:
+                speak(desktop.now_report())
+                continue
+
+            if "what's slowing you down" in low or "what's using your memory" in low or "what's running" in low:
+                speak(desktop.top_processes())
+                continue
+
+            if "how long have you been awake" in low or "uptime" in low:
+                speak(desktop.uptime_report())
+                continue
+
+            if "pause" in low or "resume the music" in low or "play the music" in low:
+                speak(desktop.play_pause())
+                continue
+
+            if "next track" in low or "skip the song" in low or "next song" in low:
+                speak(desktop.next_track())
+                continue
+
+            if "previous track" in low or "last song" in low or "go back a song" in low:
+                speak(desktop.previous_track())
+                continue
+
+            if "stop the music" in low or "stop the song" in low:
+                speak(desktop.stop_media())
+                continue
+
+            if "brightness" in low:
+                if "up" in low:
+                    speak(desktop.brightness(delta=0.15))
+                elif "down" in low:
+                    speak(desktop.brightness(delta=-0.15))
+                else:
+                    m = re.search(r"(\d{1,3})\s*(?:percent)?", low)
+                    if m:
+                        speak(desktop.brightness(set_percent=int(m.group(1))))
+                    else:
+                        speak(desktop.brightness())
+                continue
+
+            if "take a screenshot" in low or "screenshot" in low:
+                speak(desktop.screenshot())
+                continue
+
+            if low.startswith("type "):
+                said = text[5:].strip(" .")
+                speak(desktop.type_text(said))
+                continue
+
+            if "minimize everything" in low or "show the desktop" in low or "clean the desk" in low:
+                speak(desktop.minimize_all())
+                continue
+
+            if low.startswith("close ") and "quiz" not in low and "the skill" not in low:
+                target = low[6:].strip(" .")
+                speak(desktop.close_app(target))
+                continue
+
+            if "find my file" in low or "search my files" in low:
+                needle = re.sub(r".*?(find my file|search my files)( called| named| for)?", "", low).strip(" ,.?")
+                speak(desktop.find_file(needle))
+                continue
+
+            if "read my pdf" in low or "read the pdf" in low:
+                pdf_name = re.sub(r".*?read (my|the) pdf( called| named)?", "", low).strip(" ,.?")
+                candidates = []
+                home = Path.home()
+                for folder in (home / "Desktop", home / "Documents", home / "Downloads"):
+                    if folder.exists() and pdf_name:
+                        candidates.extend(folder.glob(f"*{pdf_name}*.pdf"))
+                if candidates:
+                    speak(desktop.read_pdf(candidates[0]))
+                elif pdf_name:
+                    speak("I couldn't find that PDF on your desktop, documents or downloads.")
+                else:
+                    speak("Which PDF? Say: read the pdf, then its name.")
                 continue
 
             if "what did you hear" in low or "have you been listening" in low:

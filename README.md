@@ -343,6 +343,32 @@ All offline, all light on RAM:
 | "Battery saver" | parks his brain immediately to save power |
 | "How did I do?" | your quiz history |
 
+## Desktop powers (inspired by OpenUltron, offline, no keys)
+
+| Say this | Max does this |
+|---|---|
+| "Pause" / "Play" / "Next track" / "Previous track" / "Stop the music" | real media keys — works on Spotify, YouTube, any player |
+| "Brightness up" / "Brightness down" / "Brightness 40 percent" | screen brightness |
+| "Take a screenshot" | saves a PNG into `screenshots\` |
+| "Type hello there" | types into whatever window you're focused on |
+| "Close Chrome" / "Close Spotify" | closes the app (taskkill — save your work first) |
+| "Minimize everything" | shows the desktop instantly |
+| "Empty the recycle bin" | **asks you first**, then empties it |
+| "The taskbar is frozen" / "Restart the taskbar" | **asks you first**, then restarts Explorer |
+| "What's slowing you down?" | names the 3 heaviest processes right now |
+| "How long have you been awake?" | laptop uptime |
+| "What time is it?" | instant answer — no brain load, no wait |
+| "Find my file taxes" | searches Desktop, Documents and Downloads for it (15s cap) |
+| "Read the pdf report" | reads the first pages of a PDF in your user folders |
+
+These are all instant or PowerShell-light — none of them wake his brain or strain your RAM.
+The two destructive ones (recycle bin, taskbar restart) **always ask for a spoken yes first**.
+
+Honest skips from OpenUltron, so you know why they're not here: weather and web search (need
+API keys — Max's only internet is Wikipedia), Gmail/Calendar (cloud accounts), the Telegram
+bot (internet bot service), and "what's on my screen" vision (needs a multi-GB vision model
+your 8GB RAM can't spare alongside his brain).
+
 ## He guards your laptop (so he never becomes a burden)
 
 A resource guard watches his own footprint: if your RAM runs hot (88%+), he **parks his own
@@ -404,7 +430,7 @@ Restart Max after any change. If he misses you with the model engine, lower `thr
 ## Troubleshooting
 
 **Run the full test battery yourself:** open PowerShell in your Max folder and run
-`python tests\test_battery.py` — 193 checks across every module (brain, voice, memory,
+`python tests\test_battery.py` — 216 checks across every module (brain, voice, memory,
 reminders, skills, guard, voice recognition, installer parts). It only mocks what your
 laptop doesn't have (a second speaker), so results are real.
 
