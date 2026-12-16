@@ -360,7 +360,10 @@ class T12DeletedFiles(unittest.TestCase):
                      "safety.py", "selfbrain.py", "voiceprint.py", "max_phone.py",
                      "check_password.py", "nightly_check.py", "choose_voice.py",
                      "create_voice.py", "make_max_voice.py", "MaxSetup.exe",
-                     "setup_windows.bat", "build_installer.sh", "Install-Max.ps1"):
+                     "setup_windows.bat", "build_installer.sh", "Install-Max.ps1",
+                     "install_max.bat", "register_autostart.bat",
+                     "uninstall_autostart.bat", "watchdog.bat", "start_max.bat",
+                     "fix_max.bat", "check_voice.bat"):
             self.assertFalse((ROOT / gone).exists(), gone)
     def test_core_files_present(self):
         for keep in ("main.py", "brain.py", "tts.py", "stt.py", "audio_io.py",
@@ -368,19 +371,20 @@ class T12DeletedFiles(unittest.TestCase):
                      "personality.py", "skills_manager.py", "skill_runner.py",
                      "guard.py", "deviceprobe.py", "download_models.py",
                      "config.py", "config.yaml", "requirements.txt",
-                     "start_max.bat", "stop_max.bat", "register_autostart.bat",
-                     "uninstall_autostart.bat", "watchdog.bat", "install_max.bat",
-                     "fix_max.bat", "check_voice.bat"):
+                     "Start Max.bat", "Stop Max.bat"):
             self.assertTrue((ROOT / keep).exists(), keep)
 
 
-class T13Autostart(unittest.TestCase):
-    def test_no_nightly_task(self):
-        src = (ROOT / "register_autostart.bat").read_text(encoding="utf-8")
-        self.assertNotIn("Nightly", src)
-    def test_watchdog_still_registered(self):
-        src = (ROOT / "register_autostart.bat").read_text(encoding="utf-8")
-        self.assertIn("Max Watchdog", src)
+class T13StartScript(unittest.TestCase):
+    def test_start_runs_main(self):
+        src = (ROOT / "Start Max.bat").read_text(encoding="utf-8")
+        self.assertIn("main.py", src)
+    def test_start_pulls_brain(self):
+        src = (ROOT / "Start Max.bat").read_text(encoding="utf-8")
+        self.assertIn("ollama pull llama3.2:1b", src)
+    def test_start_checks_voice(self):
+        src = (ROOT / "Start Max.bat").read_text(encoding="utf-8")
+        self.assertIn("download_models.py", src)
 
 
 class T14Requirements(unittest.TestCase):

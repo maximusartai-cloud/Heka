@@ -26,12 +26,12 @@ winget install -e --id Python.Python.3.11
 winget install -e --id Ollama.Ollama
 ```
 
-Then in this folder, double-click in order:
+Then: double-click **`Start Max.bat`**. That is the whole setup.
+He installs what is missing, downloads what is missing, wakes up, and
+registers silent autostart for next boot. If the window says something is
+missing, it tells you the exact one-line command to run.
 
-1. `install_max.bat` - builds his environment, downloads his models, pulls his brain
-2. `fix_max.bat` - force-syncs the folder to GitHub and tests voice + mic + ears
-3. `register_autostart.bat` - silent start at boot + crash watchdog (optional)
-4. `start_max.bat` - wake him up
+To turn him off: `Stop Max.bat`. To update him: `git pull`, then start again.
 
 ## Everyday phrases
 
@@ -44,10 +44,9 @@ Then in this folder, double-click in order:
 ## Troubleshooting
 
 - **"Make sure Ollama is running"** - start the Ollama app from the Start menu,
-  then restart Max.
-- **Voice problems** - double-click `check_voice.bat` (plain-English diagnosis).
-- **Anything else** - double-click `fix_max.bat`; it repairs the folder to match
-  GitHub and tests every part, then tells you what's wrong.
+  then double-click `Start Max.bat` again.
+- **Anything else** - `git pull` in this folder, then `Start Max.bat`. If it
+  still fails, send the window text to whoever built him.
 
 ## Tests
 
@@ -55,6 +54,6 @@ Then in this folder, double-click in order:
 python tests/test_battery.py
 ```
 
-50 checks: config, brain, memory, skills forge, wake logic, mood, guard,
+51 checks: config, brain, memory, skills forge, wake logic, mood, guard,
 device probe, wiring, voice intelligibility (end-to-end when faster-whisper is
 installed; skipped otherwise).
