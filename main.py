@@ -140,9 +140,11 @@ def main():
     ReminderChecker(cfg["reminders"], store, speak).start()
     skills = SkillManager(cfg)
     kb = KnowledgeBase(cfg)
-    kb.start()
-    body.watch_battery(speak)
-    diary.start_background(cfg["ollama"])
+    simple_mode = bool(cfg.get("simple_mode", False))
+    if not simple_mode:
+        kb.start()
+        body.watch_battery(speak)
+        diary.start_background(cfg["ollama"])
 
     def brain_state():
         try:
@@ -161,7 +163,8 @@ def main():
         }
 
     inner = SelfBrain(cfg, brain_state)
-    inner.start()
+    if not simple_mode:
+        inner.start()
     resource_guard = guard.ResourceGuard(cfg, brain, speak)
     resource_guard.start()
 
@@ -192,7 +195,8 @@ def main():
         except Exception:
             logging.exception("self voiceprint failed")
 
-    threading.Thread(target=enroll_self_voice, daemon=True).start()
+    if not simple_mode:
+        threading.Thread(target=enroll_self_voice, daemon=True).start()
 
     def make_interrupt_checker():
         try:

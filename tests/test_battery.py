@@ -100,6 +100,9 @@ class T01Config(unittest.TestCase):
     def test_piper_voice_is_set(self):
         cfg = config_mod.load_config()
         self.assertIn(cfg["tts"]["piper_voice"], ("max-medium", "en_US-ryan-high"))
+    def test_simple_mode_enabled(self):
+        cfg = config_mod.load_config()
+        self.assertIs(cfg.get("simple_mode"), True)
     def test_yaml_merges(self):
         cfg = config_mod.load_config()
         self.assertIn("model", cfg["ollama"])

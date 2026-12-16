@@ -1,4 +1,5 @@
 assistant_name: Max
+simple_mode: true
 ollama:
   host: http://localhost:11434
   model: llama3.2:1b
