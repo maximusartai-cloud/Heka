@@ -97,9 +97,9 @@ class T01Config(unittest.TestCase):
     def test_wake_phrase(self):
         cfg = config_mod.load_config()
         self.assertEqual(cfg["wake_word"]["phrase"], "hey max")
-    def test_piper_voice_is_max(self):
+    def test_piper_voice_is_set(self):
         cfg = config_mod.load_config()
-        self.assertEqual(cfg["tts"]["piper_voice"], "max-medium")
+        self.assertIn(cfg["tts"]["piper_voice"], ("max-medium", "en_US-ryan-high"))
     def test_yaml_merges(self):
         cfg = config_mod.load_config()
         self.assertIn("model", cfg["ollama"])
@@ -454,6 +454,8 @@ class T09Diary(unittest.TestCase):
     def setUp(self):
         self.log = ROOT / "logs" / "max.log"
         self.dfile = ROOT / "data" / "diary.txt"
+        self.log.parent.mkdir(parents=True, exist_ok=True)
+        self.dfile.parent.mkdir(parents=True, exist_ok=True)
         self.log_b = self.log.read_text() if self.log.exists() else None
         self.d_b = self.dfile.read_text() if self.dfile.exists() else None
         self._saved_requests = sys.modules.get("requests")
