@@ -7,6 +7,7 @@ from audio_io import Microphone, record_command
 from brain import Brain
 from config import ROOT, load_config
 from memory import Memory
+from mood import detect_mood
 from personality import system_prompt
 from reminders import ReminderChecker, ReminderStore, parse_reminder
 from safety import disk_report
@@ -16,6 +17,14 @@ from wake_word import WakeWord
 
 DATA = ROOT / "data"
 LOGS = ROOT / "logs"
+
+
+def daypart_greeting(now):
+    if 5 <= now.hour < 12:
+        return "Good morning"
+    if 12 <= now.hour < 18:
+        return "Good afternoon"
+    return "Good evening"
 
 
 def main():
@@ -36,6 +45,12 @@ def main():
         logging.info("SPEAK: %s", text)
         with tts_lock:
             tts.speak(text)
+
+    def speak_stream(sentences):
+        logging.info("SPEAK-STREAM: start")
+        with tts_lock:
+            for sentence in sentences:
+                tts.speak(sentence)
 
     memory = Memory(DATA / "memory.txt")
     brain = Brain(cfg["ollama"], lambda: system_prompt(name, memory.facts))
@@ -71,7 +86,7 @@ def main():
         firstboot.touch()
 
     try:
-        speak(f"{name} online. Say the wake word to talk to me.")
+        speak(f"{daypart_greeting(datetime.now())}. {name} here. Say the wake word to talk to me.")
     except Exception:
         logging.exception("greeting failed")
 
@@ -84,6 +99,7 @@ def main():
                 continue
             logging.info("HEARD: %s", text)
             low = text.lower()
+            now = datetime.now()
 
             if state["muted"]:
                 if "unmute" in low:
@@ -131,7 +147,7 @@ def main():
                 continue
 
             if "remind me" in low:
-                due, what = parse_reminder(low, datetime.now())
+                due, what = parse_reminder(low, now)
                 if due and what:
                     store.add(due, what)
                     speak(f"Got it. I'll remind you: {what}.")
@@ -162,15 +178,15 @@ def main():
                 speak("Brain parked to save memory. Say anything to wake it up.")
                 continue
 
+            mood_note = detect_mood(low)
             try:
-                reply = brain.reply(text)
+                speak_stream(brain.reply_stream(text, mood_note))
             except Exception:
                 logging.exception("brain error")
-                reply = (
-                    "My brain service isn't answering. "
-                    "Make sure Ollama is running, then try again."
-                )
-            speak(reply)
+                try:
+                    speak_stream(brain.reply_stream(text, mood_note))
+                except Exception:
+                    speak("My brain service isn't answering. Make sure Ollama is running.")
 
         except KeyboardInterrupt:
             break

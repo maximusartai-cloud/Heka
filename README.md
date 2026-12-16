@@ -95,6 +95,28 @@ To go back to the fast voice, set `backend: piper` in `config.yaml`.
 
 ---
 
+## What makes Max feel human
+
+- **He starts talking instantly.** His reply streams sentence by sentence — he speaks the first
+  sentence while still thinking about the rest, like a person does, instead of a long silence.
+- **He hears your mood.** Say "I'm exhausted" or "I got the job!" and he adjusts — care first
+  when you're down, matching your energy when you're up.
+- **He knows what time it is.** Friday evening and Monday 7am get different Max. Date and time
+  are part of how he talks, naturally.
+- **He remembers you.** See "Getting to know each other" below — his memory of you is woven
+  into everything he says.
+
+**Want an even better brain?** Max uses Llama 3.2 3B. You can try Qwen 2.5 3B (often warmer and
+sharper at conversation): in PowerShell run `ollama pull qwen2.5:3b`, then set `model: qwen2.5:3b`
+in `config.yaml`.
+
+## Storage warning (read this!)
+
+Setup needs about **4-5 GB of free disk space** (models + Python). If your C: drive is nearly
+full, free up space first. Max's nightly check will warn you when free space drops below 10%.
+Do **not** install the voice-cloning model (`create_voice.py`) unless you have 7+ GB free —
+it adds roughly 5 GB.
+
 ## Getting to know each other
 
 The **first time you ever run Max**, he introduces himself and asks what to call you. From then
