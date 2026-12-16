@@ -21,14 +21,14 @@ The unnamed assistant, for PC only.
 
 ---
 
-## v1.1.0 — A VOICE (next)
+## v1.1.0 — HANDS-FREE (next)
 
-- Speech in: push-to-talk hotkey (Ctrl+Alt+Space), whisper.cpp local ears
-- Speech out: Piper local mouths, English + Arabic, auto-switched by language
-- Voice toggle: text-only users never download voice components
-- **Prebuilt binaries for every release** (GitHub Actions CI) — buyers stop needing Build Tools entirely; the installer becomes download → double-click → name it
+- **Prebuilt binaries for every release** (GitHub Actions CI) — buyers stop needing Build Tools entirely; install becomes download → double-click → speak its name
+- Silence detection: stop listening when the user stops talking (replaces the fixed 7 s window)
+- Wake-word option ("Hey…"): continuous listening, off by default
+- Interruption: barge in while it is speaking
 
-**Sellable as:** "the assistant you talk to, offline."
+**Sellable as:** "the assistant you talk to, offline — now hands-free."
 
 ---
 

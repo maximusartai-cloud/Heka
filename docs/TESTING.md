@@ -10,32 +10,36 @@ on the current version.
 
 ## Manual — Windows (run on real hardware before release)
 
-### A. First contact
-- [ ] Fresh machine state (no `soul.ini`): app asks for a **name** — refuses empty
-- [ ] Persona selection works (all three choices produce different tones)
-- [ ] Autostart question asked; answering **no** results in NO registry entry
+### A. First contact (ALL SPOKEN — no typing anywhere)
+- [ ] Fresh machine state (no `soul.ini`): app SPEAKS "I have no name" and asks for a name
+- [ ] Spoken name → confirmation question spoken → "yes" accepted, "no" re-asks
+- [ ] Empty/noise answers are rejected gracefully (up to 3 tries, then it announces it stays unnamed)
+- [ ] Persona by voice: "butler", "friend", "quiet" each produce the matching tone
+- [ ] Autostart asked by voice; spoken **no** → NO registry entry
       (`reg query HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v Heka` → not found)
-- [ ] Answering **yes** creates the entry; `/autostart` toggles it off/on
+- [ ] Spoken **yes** creates the entry; saying "stop waking up with my PC" later removes it
 
-### B. DNA fit
-- [ ] `/scan` reports cores, RAM, disk, battery truthfully (verify against Task Manager)
+### B. DNA fit (spoken)
+- [ ] "Scan yourself" → spoken report of cores, RAM, disk, battery, truthful vs Task Manager
 - [ ] 16 GB+ machine → qwen3-8b; 6–15 GB → qwen3-4b; <6 GB → llama-1b
-- [ ] `/brain` explains the current brain and matches `/scan`
+- [ ] "Which brain do you run?" → spoken model report matching the spoken body report
 
-### C. Conversation
-- [ ] English question → English answer, correct tone for the chosen persona
-- [ ] Egyptian Arabic question → Egyptian colloquial back (not فصحى)
-- [ ] Mixed Arabic/English input → natural mixed reply
-- [ ] Long conversation (30+ turns) → no crash, history trims gracefully
+### C. Conversation (voice in, voice out)
+- [ ] English speech → spoken English answer, correct persona tone
+- [ ] Egyptian Arabic speech → Egyptian colloquial back, Arabic voice (not فصحى)
+- [ ] Mixed speech → natural mixed reply
+- [ ] Replies are SHORT (spoken style) — no lists read aloud, no markdown spoken
 - [ ] First reply after cold start may take ~1 min (brain loading) — later replies fast
+- [ ] Beeps mark start and end of the listening window; no listening happens otherwise
 
 ### D. Survival
 - [ ] `taskkill /F /IM llama-server.exe` → assistant recovers within ~30 s, says brain is rejoining
 - [ ] Extreme memory load (open 20 Chrome tabs) → context sheds instead of crashing
-- [ ] `/exit` hides to tray; Ctrl+Alt+J brings it back; tray Exit ends the process
+- [ ] Spoken "goodbye" → it hides to tray; Ctrl+Alt+J brings it back; tray Exit ends the process
+- [ ] Microphone absent/disabled → it SAYS the mic did not open; no crash, no console
 
 ### E. Offline proof
-- [ ] Disconnect internet → every feature still works; nothing complains about connectivity
+- [ ] Disconnect internet → hearing, thinking and speaking all still work; nothing complains about connectivity
 
 ### F. Uninstall / clean exit
 - [ ] Tray Exit → `llama-server.exe` no longer in Task Manager

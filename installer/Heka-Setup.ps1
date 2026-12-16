@@ -1,29 +1,31 @@
 # ============================================================================
-#  Heka v1.0.0 - one-command Windows setup
+#  Heka v1.0.0 - one-command Windows setup (voice edition)
 #
-#  What it does
-#    1. Creates C:\Heka (program + brain\ folder)
+#  Heka is voice-only. This installs everything it needs to hear and speak:
+#    1. Creates C:\Heka (program, brain\, voice\)
 #    2. Finds or downloads the llama.cpp engine (CPU, no GPU needed)
 #    3. Reads your machine and downloads the brain that FITS it
-#    4. Builds Heka from source (needs MSVC Build Tools + CMake)
-#    5. Leaves the naming ritual to the app - it will ask you itself
+#    4. Downloads its ears (whisper.cpp, Arabic + English) and its
+#       mouths (Piper, English + Arabic voices)
+#    5. Builds Heka from source (needs MSVC Build Tools + CMake)
 #
-#  Nothing is installed silently. Autostart is decided INSIDE the app,
-#  by you, at first contact.
+#  The naming ritual happens inside the app - by voice, not by typing.
+#  Autostart is decided by spoken consent inside the app.
 # ============================================================================
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $Install = "C:\Heka"
 $Brain   = "$Install\brain"
-New-Item -ItemType Directory -Force -Path $Install, $Brain, "$Install\src" | Out-Null
+$Voice   = "$Install\voice"
+New-Item -ItemType Directory -Force -Path $Install, $Brain, $Voice, "$Voice\piper", "$Install\src" | Out-Null
 
 Write-Host ""
-Write-Host "  HEKA SETUP" -ForegroundColor Cyan
-Write-Host "  ----------------" -ForegroundColor Cyan
+Write-Host "  HEKA SETUP - voice edition" -ForegroundColor Cyan
+Write-Host "  --------------------------" -ForegroundColor Cyan
 
 # --- 1. engine (llama-server.exe) -------------------------------------------
-Write-Host "==> 1/5 Engine" -ForegroundColor Cyan
+Write-Host "==> 1/6 Engine" -ForegroundColor Cyan
 $server = @("$Brain\llama-server.exe", "C:\Max\llama-server.exe") |
     Where-Object { Test-Path $_ } | Select-Object -First 1
 
@@ -57,13 +59,15 @@ if (-not $server) {
 Write-Host "    engine: $server" -ForegroundColor Green
 
 # --- 2. brain that fits the body --------------------------------------------
-Write-Host "==> 2/5 Brain (fitted to this machine)" -ForegroundColor Cyan
+Write-Host "==> 2/6 Brain (fitted to this machine)" -ForegroundColor Cyan
 $ram = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 1)
 $have = Get-ChildItem $Brain -Filter *.gguf -ErrorAction SilentlyContinue |
     Select-Object -First 1
 if (-not $have) {
     $have = Get-ChildItem "C:\Max" -Filter *.gguf -ErrorAction SilentlyContinue |
         Select-Object -First 1
+    if ($have) { Copy-Item $have.FullName "$Brain\$($have.Name)" }
+    $have = Get-ChildItem $Brain -Filter *.gguf | Select-Object -First 1
 }
 
 if (-not $have) {
@@ -83,8 +87,45 @@ if (-not $have) {
 }
 Write-Host "    brain: $($have.Name)" -ForegroundColor Green
 
-# --- 3. source ---------------------------------------------------------------
-Write-Host "==> 3/5 Source" -ForegroundColor Cyan
+# --- 3. ears (whisper.cpp, Arabic + English) ---------------------------------
+Write-Host "==> 3/6 Ears (speech to text)" -ForegroundColor Cyan
+if (-not (Test-Path "$Voice\whisper-cli.exe")) {
+    Write-Host "    downloading whisper.cpp..." -ForegroundColor DarkGray
+    Invoke-WebRequest -Uri "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip" -OutFile "$Voice\whisper.zip"
+    Expand-Archive "$Voice\whisper.zip" -DestinationPath "$Voice\whisper_tmp" -Force
+    Get-ChildItem "$Voice\whisper_tmp" -Recurse -File | Move-Item -Destination $Voice -Force
+    Remove-Item "$Voice\whisper_tmp" -Recurse -Force
+    Remove-Item "$Voice\whisper.zip" -Force
+}
+if (-not (Test-Path "$Voice\ggml-base.bin")) {
+    Write-Host "    downloading the multilingual listening model (Arabic + English)..." -ForegroundColor DarkGray
+    Invoke-WebRequest -Uri "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin" -OutFile "$Voice\ggml-base.bin"
+}
+Write-Host "    ears ready" -ForegroundColor Green
+
+# --- 4. mouths (piper, English + Arabic) -------------------------------------
+Write-Host "==> 4/6 Mouths (text to speech)" -ForegroundColor Cyan
+if (-not (Test-Path "$Voice\piper\piper.exe")) {
+    Write-Host "    downloading piper..." -ForegroundColor DarkGray
+    Invoke-WebRequest -Uri "https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip" -OutFile "$Voice\piper.zip"
+    Expand-Archive "$Voice\piper.zip" -DestinationPath "$Voice\piper_tmp" -Force
+    Move-Item "$Voice\piper_tmp\piper\*" "$Voice\piper\" -Force
+    Remove-Item "$Voice\piper_tmp" -Recurse -Force
+    Remove-Item "$Voice\piper.zip" -Force
+}
+if (-not (Test-Path "$Voice\piper\en_US-lessac-medium.onnx")) {
+    Invoke-WebRequest -Uri "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/lessac/medium/en_US-lessac-medium.onnx" -OutFile "$Voice\piper\en_US-lessac-medium.onnx"
+    Invoke-WebRequest -Uri "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json" -OutFile "$Voice\piper\en_US-lessac-medium.onnx.json"
+}
+if (-not (Test-Path "$Voice\piper\ar_JO-kareem-medium.onnx")) {
+    Write-Host "    downloading the Arabic voice..." -ForegroundColor DarkGray
+    Invoke-WebRequest -Uri "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/ar/ar_JO/kareem/medium/ar_JO-kareem-medium.onnx" -OutFile "$Voice\piper\ar_JO-kareem-medium.onnx"
+    Invoke-WebRequest -Uri "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/ar/ar_JO/kareem/medium/ar_JO-kareem-medium.onnx.json" -OutFile "$Voice\piper\ar_JO-kareem-medium.onnx.json"
+}
+Write-Host "    mouths ready (English + Arabic)" -ForegroundColor Green
+
+# --- 5. source ---------------------------------------------------------------
+Write-Host "==> 5/6 Source" -ForegroundColor Cyan
 $repoSrc = "$PSScriptRoot\..\src\heka.cpp"
 $repoCMake = "$PSScriptRoot\..\CMakeLists.txt"
 if (-not (Test-Path $repoSrc)) {
@@ -100,14 +141,14 @@ if (Test-Path (Resolve-Path $repoCMake -ErrorAction SilentlyContinue)) {
 }
 Write-Host "    source staged in $Install\src" -ForegroundColor DarkGray
 
-# --- 4. build ----------------------------------------------------------------
-Write-Host "==> 4/5 Build" -ForegroundColor Cyan
+# --- 6. build ----------------------------------------------------------------
+Write-Host "==> 6/6 Build" -ForegroundColor Cyan
 $cmake = Get-Command cmake -ErrorAction SilentlyContinue
 if (-not $cmake) {
     Write-Host "    CMake not found on this machine." -ForegroundColor Yellow
     Write-Host "    Option A: install 'Visual Studio Build Tools' (C++ workload) + CMake, rerun." -ForegroundColor Yellow
     Write-Host "    Option B: download the prebuilt heka.exe from the Releases page." -ForegroundColor Yellow
-    Write-Host "    (brain + engine above are already installed - nothing is wasted)" -ForegroundColor DarkGray
+    Write-Host "    (engine, brain, ears and mouths above are already installed - nothing is wasted)" -ForegroundColor DarkGray
     exit 1
 }
 Set-Location $Install
@@ -120,17 +161,16 @@ if ($LASTEXITCODE -ne 0) {
 $exe = "$Install\build\Release\heka.exe"
 Write-Host "    built: $exe" -ForegroundColor Green
 
-# --- 5. shortcuts --------------------------------------------------------------
-Write-Host "==> 5/5 Finishing" -ForegroundColor Cyan
+# --- shortcuts ---------------------------------------------------------------
 $desktop = [Environment]::GetFolderPath("Desktop")
 $ws = New-Object -ComObject WScript.Shell
 $lnk = $ws.CreateShortcut("$desktop\Heka.lnk")
 $lnk.TargetPath = $exe
-$lnk.Description = "Heka - your named, offline AI"
+$lnk.Description = "Heka - the AI you name out loud"
 $lnk.Save()
 Write-Host "    desktop shortcut created" -ForegroundColor DarkGray
 
 Write-Host ""
-Write-Host "  DONE. Launch Heka - it will ask you two things:" -ForegroundColor Green
-Write-Host "  its name, and how it should talk. That's the whole ritual." -ForegroundColor Green
-Write-Host "  Nothing runs at startup unless you say yes inside the app." -ForegroundColor DarkGray
+Write-Host "  DONE. Launch Heka, press Ctrl+Alt+J, and SPEAK its name." -ForegroundColor Green
+Write-Host "  There is nothing to type. Not now, not ever." -ForegroundColor Green
+Write-Host "  Nothing runs at startup unless you SAY yes, out loud." -ForegroundColor DarkGray
