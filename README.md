@@ -1,0 +1,116 @@
+# Max — your local, private, always-listening AI buddy
+
+Max runs **100% on your laptop**. No API keys, no cloud, no monthly bill. Your voice never
+leaves the machine.
+
+What you get:
+
+- **Always listening** for the wake word **"Hey Jarvis"** (Max answers — the wake word model is
+  pre-trained, and "Jarvis" is the one that ships free and works well).
+- **Voice conversations** powered by local speech-to-text (Whisper), a local brain (Ollama,
+  Llama 3.2 3B), and a local voice (Piper — or your own cloned voice, see step 7).
+- **IRL reminders**: say *"Remind me to take my pills at 9pm"* or *"Remind me to drink water in 30 minutes"*.
+- **Safety checks**: disk space, nightly check-in, password breach check (typed, never spoken).
+- **Auto-start on boot**, a watchdog that restarts him if he crashes, and a RAM saver: the brain
+  unloads itself ~2 minutes after you stop talking.
+- **Mute + kill switch**: say *"Max, mute yourself"* / *"Max, unmute yourself"*, and
+  *"Max, shutdown protocol"* to stop him completely.
+
+Honest expectations on 8GB RAM with an i3-N305: Max is a charming, helpful buddy — not ChatGPT.
+First answers after the brain wakes up take ~5–15 seconds; then it's much faster.
+
+---
+
+## Step 0 — Install the two big things (one time)
+
+Open **PowerShell** (press Start, type `powershell`, press Enter) and run these two lines:
+
+```powershell
+winget install -e --id Python.Python.3.11
+winget install -e --id Ollama.Ollama
+```
+
+Restart the laptop when both finish. Ollama starts itself in the background — that's normal.
+
+## Step 1 — Get Max onto the laptop
+
+On this repo's GitHub page click the green **Code** button → **Download ZIP**.
+Unzip it into `C:\Users\<YourName>\max` so the folder `max` sits directly in your user folder.
+
+## Step 2 — One-click setup
+
+Open the `max` folder, double-click **`setup_windows.bat`**, and wait. It downloads everything
+(brain, ears, voice) — this takes 10–20 minutes the first time. When it says **Setup complete**,
+you're done.
+
+## Step 3 — First run (test it)
+
+Double-click **`start_max.bat`** (a black window appears — keep it open while testing).
+Say: **"Hey Jarvis"** … wait for Max to acknowledge … then say anything, like
+*"tell me a joke"*. He replies out loud. When happy, close the window.
+
+## Step 4 — Make him start automatically in the background
+
+Double-click **`register_autostart.bat`**. Reboot. Max is now silently always-on
+(no black window — it runs hidden). Use **`stop_max.bat`** any time to stop him.
+
+## Step 5 — Talk to him
+
+| Say this | Max does this |
+|---|---|
+| "Hey Jarvis" | wakes up |
+| "Remind me to call mom at 6pm" | adds a reminder, speaks it back |
+| "Remind me to stretch in 20 minutes" | timed reminder |
+| "What are my reminders?" | reads them out |
+| "Check my computer" | disk space report |
+| "Max, mute yourself" / "unmute yourself" | silence / return |
+| "Max, shutdown protocol" | fully stops Max |
+
+## Step 6 — Nightly care
+
+The setup registers a **9pm nightly check**: Max speaks up about low disk space and tomorrow's
+reminders. To change the time, edit `register_autostart.bat` (find `21:00`) and run it again.
+
+## Step 7 — Max's voice
+
+**Easy way (recommended):** double-click **`choose_voice.py`** via right-click → *Open with* →
+*Python*, or run it in a terminal from the max folder: `.venv\Scripts\python choose_voice.py`.
+It lets you preview several natural voices and picks one for Max.
+
+**Custom voice (clone a voice):** record/keep a clean 10–20 second sample of the voice you want,
+then in a terminal run: `.venv\Scripts\pip install TTS` and then
+`.venv\Scripts\python create_voice.py "path\to\sample.wav"`. This downloads a bigger local model
+(~2GB, uses 3–4GB RAM while talking, slower on this laptop) and switches Max to that cloned voice.
+To go back to the fast voice, set `backend: piper` in `config.yaml`.
+
+## Step 8 — Digital safety tools
+
+- **Password breach check** (free, private — only the first 5 characters of the password's
+  fingerprint are ever sent anywhere): double-click `check_password.py`, type the password,
+  get the answer. Never say passwords out loud.
+- **Backups**: use Windows Settings → Accounts → Backup → turn on File History. Max reminds you
+  nightly if disk space gets low.
+- **Kill switch**: `stop_max.bat` stops Max instantly. To stop auto-start too, run
+  `uninstall_autostart.bat`.
+
+---
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| "python is not recognized" in setup | Redo Step 0, restart laptop |
+| Max never wakes | Say **"Hey Jarvis"** clearly, ~30cm from the mic; check mic isn't muted in Windows Settings → Sound |
+| Answers are slow the first time | Normal — the brain loads on demand. Next answers are faster |
+| Nothing happens at all | Run `start_max.bat` and read the window; the log is in `logs\max.log` |
+| Ollama errors | Open PowerShell and run `ollama serve` — if it says already running, that's fine |
+| Laptop feels slow while chatting | That's the 3B brain working; it unloads ~2 min after you stop talking |
+
+## How the RAM trick works
+
+- The wake-word model is tiny (~10MB) and runs constantly.
+- Whisper (ears) is small and stays loaded (~500MB).
+- The LLM (brain, ~3GB) loads **only when you ask something** and Ollama unloads it after
+  **2 minutes** of silence (`keep_alive: 2m` in `config.yaml` — change to `5m` or `30m` to taste).
+- If Max feels slow to wake up his brain, that's the trade-off for a quiet laptop. Say
+  *"Max, stay sharp"*… just kidding — edit `keep_alive` instead.

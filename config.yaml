@@ -1,0 +1,18 @@
+assistant_name: Max
+
+ollama:
+  model: llama3.2:3b
+  keep_alive: 2m
+  num_ctx: 2048
+
+stt:
+  model: small
+
+wake_word:
+  name: hey_jarvis
+  threshold: 0.5
+
+tts:
+  backend: piper
+  piper_voice: en_US-amy-medium
+  xtts_speaker_wav: voice/sample.wav
