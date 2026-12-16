@@ -5,8 +5,11 @@ import sys
 import tempfile
 import threading
 import time
+import wave
 from datetime import datetime
 from pathlib import Path
+
+import numpy as np
 
 import body
 import deploy
@@ -14,6 +17,7 @@ import deviceprobe
 import diary
 import phone_control
 import quiz as quiz_mod
+import voiceprint as vp
 from audio_io import Microphone, record_command
 from brain import Brain
 from config import ROOT, load_config
@@ -58,6 +62,7 @@ def main():
     name = cfg["assistant_name"]
     tts = make_tts(cfg)
     tts_lock = threading.Lock()
+    micbox = {"mic": None}
 
     muted_file = DATA / "muted.flag"
     state = {
@@ -67,6 +72,8 @@ def main():
         "quiz": None,
         "leave_confirm": False,
         "style": None,
+        "voice_asked": False,
+        "pending_voice": None,
     }
 
     VOICE_MOODS = {"down": 1.15, "up": 0.92}
@@ -77,6 +84,9 @@ def main():
         logging.info("SPEAK: %s", text)
         with tts_lock:
             tts.speak(text, length_scale=length_scale)
+        m = micbox.get("mic")
+        if m is not None:
+            m.drain()
 
     def speak_stream(sentences, style=None):
         st = style or state.get("style")
@@ -85,6 +95,9 @@ def main():
         with tts_lock:
             for sentence in sentences:
                 tts.speak(sentence, length_scale=length_scale)
+        m = micbox.get("mic")
+        if m is not None:
+            m.drain()
 
     memory = Memory(DATA / "memory.txt")
 
@@ -130,8 +143,24 @@ def main():
     else:
         wake = ListenWakeWord(cfg)
     mic.start()
+    micbox["mic"] = mic
     wake_phrase = cfg["wake_word"].get("phrase", "hey max").split("|")[0]
     logging.info("Max started. Device profile: %s", profile)
+
+    def enroll_self_voice():
+        time.sleep(15)
+        try:
+            path = Path(tempfile.gettempdir()) / "max_selfprint.wav"
+            with wave.open(str(path), "wb") as w:
+                tts.voice.synthesize_wav("Hello, my name is Max. I am the voice of this laptop.", w)
+                rate = w.getframerate()
+                audio = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
+            vp.enroll("Max (my own voice)", audio, rate)
+            logging.info("self voiceprint enrolled")
+        except Exception:
+            logging.exception("self voiceprint failed")
+
+    threading.Thread(target=enroll_self_voice, daemon=True).start()
 
     def make_interrupt_checker():
         try:
@@ -167,7 +196,13 @@ def main():
                 "computer, and remember everything you tell me about yourself."
             )
             speak("So we start as friends. What should I call you?")
-            your_name = stt.transcribe(record_command(mic, cfg["audio"]))
+            name_audio = record_command(mic, cfg["audio"])
+            your_name = stt.transcribe(name_audio)
+            try:
+                if vp.enroll(your_name.strip() or "my friend", name_audio, mic.rate):
+                    logging.info("friend voiceprint enrolled at first boot")
+            except Exception:
+                logging.exception("friend voiceprint failed")
             if your_name:
                 memory.add(f"my best friend's name is {your_name}")
                 speak(f"Nice to meet you, {your_name}. I won't forget that.")
@@ -219,6 +254,52 @@ def main():
                     state["nap_until"] = 0
                     speak("I'm up. Miss me?")
                 continue
+
+            if state.get("pending_voice") is not None and low.startswith("this is"):
+                newname = low[len("this is"):].strip(" ,.!") or "friend"
+                if vp.enroll(newname, state["pending_voice"], mic.rate):
+                    state["pending_voice"] = None
+                    speak(f"Got it. I'd know {newname}'s voice anywhere now.")
+                else:
+                    state["pending_voice"] = None
+                    speak("That recording was too short. Say: remember my voice, and we'll try again.")
+                continue
+
+            if "remember my voice" in low or "know my voice" in low or "learn my voice" in low:
+                speak("Say anything you like for a few seconds.")
+                voice_audio = record_command(mic, cfg["audio"])
+                voice_name = "my friend"
+                for fact in memory.facts:
+                    if fact.startswith("my best friend's name is"):
+                        voice_name = fact.replace("my best friend's name is", "").strip() or voice_name
+                if vp.enroll(voice_name, voice_audio, mic.rate):
+                    speak(f"Locked in. I know {voice_name}'s voice now. I'll notice if someone else talks to me.")
+                else:
+                    speak("Too short or too quiet. Say it again, a bit louder.")
+                continue
+
+            try:
+                speaker, vsim = vp.identify(audio, mic.rate)
+                if speaker:
+                    logging.info("VOICE: %s (%.2f)", speaker, vsim)
+                if (
+                    speaker is None
+                    and vsim is not None
+                    and vsim < 0.6
+                    and not state["voice_asked"]
+                    and state.get("pending_voice") is None
+                ):
+                    known_names, _, _ = vp.load_db()
+                    if any("my own voice" not in str(n) for n in known_names):
+                        state["voice_asked"] = True
+                        state["pending_voice"] = audio
+                        speak(
+                            "Hang on. That's a new voice. If this is someone new, "
+                            "say: this is, and your name."
+                        )
+                        continue
+            except Exception:
+                logging.exception("voiceprint error")
 
             if state["leave_confirm"]:
                 state["leave_confirm"] = False
@@ -308,6 +389,7 @@ def main():
 
             if "forget everything" in low or "wipe your memory" in low:
                 memory.clear()
+                vp.forget_all()
                 speak("Done. My memory of you is blank. Fresh start.")
                 continue
 

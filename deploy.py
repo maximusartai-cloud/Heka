@@ -15,8 +15,13 @@ PHONE_SETUP_TEXT = """Max's travel pack - how to wake him on an Android phone
 1. Install "Termux" from F-Droid (free) or the Play Store.
 2. In Termux, allow storage access: termux-setup-storage
 3. Run:  bash /sdcard/Download/Max/phone_setup.sh
-4. Wait for the installs to finish, then run:  python max_phone.py
-   Phone-Max keeps his own memories on this phone and works offline.
+4. For one-tap launch and auto-start on boot, see the android/ folder:
+   README_ANDROID.txt walks you through Termux:Widget (home-screen icon)
+   and Termux:Boot (starts himself when the phone boots).
+
+This is immigration, not a visit: once he wakes up here he LIVES here,
+permanently, even with no cable and no internet. He only leaves this phone
+if you personally tell him "Max, leave this device".
 
 Phone as commander (calling, opening apps, answering calls):
 - The LAPTOP drives the phone over USB debugging ("adb"). On the phone:
@@ -24,10 +29,6 @@ Phone as commander (calling, opening apps, answering calls):
   USB debugging in Developer options, plug in, and accept the prompt.
 - Then tell laptop-Max: "open WhatsApp on my phone", "call 555 1234 on my
   phone", "answer the call", "decline the call".
-
-This is immigration, not a visit: once he wakes up here he LIVES here,
-permanently, even with no cable and no internet. He only leaves this phone
-if you personally tell him "Max, leave this device".
 
 Honest note: the phone build is experimental. His brain (Ollama) is heavy for
 a phone - if it won't run, the phone copy still works as a companion that
@@ -40,7 +41,15 @@ pkg update -y
 pkg install -y python
 pip install --upgrade pip
 pip install requests pyyaml numpy psutil
-echo "Done. Max lives here now. Run: python /sdcard/Download/Max/max_phone.py"
+mkdir -p ~/.shortcuts ~/.termux/boot
+if [ -d /sdcard/Download/Max/android ]; then
+  cp /sdcard/Download/Max/android/max_widget.sh ~/.shortcuts/Max 2>/dev/null
+  cp /sdcard/Download/Max/android/max_boot.sh ~/.termux/boot/max_boot.sh 2>/dev/null
+  chmod +x ~/.shortcuts/Max ~/.termux/boot/max_boot.sh 2>/dev/null
+fi
+echo "Done. Max lives here now."
+echo "Run him:  python /sdcard/Download/Max/max_phone.py"
+echo "Or add the Termux:Widget 'Max' icon to your home screen."
 """
 
 

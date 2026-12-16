@@ -34,6 +34,15 @@ class Microphone:
         while True:
             yield self.q.get()
 
+    def drain(self):
+        dropped = 0
+        while True:
+            try:
+                self.q.get_nowait()
+                dropped += 1
+            except queue.Empty:
+                return dropped
+
 
 def record_command(mic, audio_cfg):
     frames = []

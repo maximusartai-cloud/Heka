@@ -125,6 +125,14 @@ The default is **Max's own voice** — male-leaning, calm, and unique to him.
   he gets snappier and brighter. Same voice, different delivery — like a real friend.
 - **You can interrupt him.** Talking over him actually works: say "stop", "shut up" or
   "be quiet" while he's speaking and he stops mid-sentence and listens.
+- **He can't hear himself.** While he's talking, everything his microphone picks up of his
+  own voice is thrown away the moment he finishes a sentence — so he never mistakes his echo
+  for you, and never answers himself.
+- **He knows voices.** The first time you talk to him he takes a fingerprint of your voice
+  (pitch + voice-shape, stored on your disk only). Say *"remember my voice"* any time to
+  re-take it. After that he recognizes you, and if someone else speaks he notices: *"Hang on.
+  That's a new voice"* — and the new person can say *"this is, and your name"* to be known.
+  Say *"forget everything"* and all voice fingerprints are wiped too.
 - **He keeps a diary.** Every night he writes two private sentences about your day, and reads
   them back when deciding what to say to you next morning. It lives in `data\diary.txt`.
 
@@ -202,8 +210,11 @@ Max never abandons the laptop — this is home. But say:
 - **"Jump to my phone"** — if the phone is plugged into USB with file transfer on (and `adb`
   installed), he packs a full copy of himself and pushes it to the phone. On the phone: install
   **Termux** (free), then run `bash /sdcard/Download/Max/phone_setup.sh` — a light phone-side
-  Max wakes up and talks to the laptop's brain over the network. No `adb`? He packs himself
-  into `exports\` and tells you what to do.
+  Max wakes up and talks to the laptop's brain over the network. The pack includes his Android
+  launcher kit (`android\` folder): with the free **Termux:Widget** app he becomes a real
+  home-screen icon, and with free **Termux:Boot** he starts himself every time the phone
+  boots — no tapping, no cable, no internet. No `adb`? He packs himself into `exports\` and
+  tells you what to do.
 - **"Jump to USB"** / **"Pack yourself"** — he copies a full pack (code + `MaxSetup.exe` +
   his voice) onto any plugged-in USB stick. Plug it into another PC and run `MaxSetup.exe`
   there **once** — after that he LIVES in that machine permanently: fully offline, his own
