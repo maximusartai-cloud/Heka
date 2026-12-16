@@ -3,5 +3,7 @@ models/
 logs/
 data/
 voice/
+skills/
+knowledge/
 __pycache__/
 *.pyc

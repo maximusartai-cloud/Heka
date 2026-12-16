@@ -24,6 +24,8 @@ DEFAULTS = {
         "energy_threshold": 300,
     },
     "reminders": {"check_interval_seconds": 20},
+    "skills": {"run_timeout_seconds": 45},
+    "knowledge": {"enabled": True, "update_interval_hours": 24},
     "safety": {"disk_warn_percent": 10},
 }
 

@@ -117,6 +117,33 @@ full, free up space first. Max's nightly check will warn you when free space dro
 Do **not** install the voice-cloning model (`create_voice.py`) unless you have 7+ GB free —
 it adds roughly 5 GB.
 
+## Max teaches himself
+
+**Skills — he writes his own features, no reboot:**
+- Say *"Create a skill that tells me a random number between 1 and 100"* — Max writes the
+  Python himself, tests it in a sandbox, and it's live immediately.
+- Skills live in the `skills\` folder as normal `.py` files. Edit one in Notepad or drop in
+  your own — Max picks up new and changed files automatically, no restart.
+- *"List your skills"* / *"Delete the skill called random-number"*.
+
+**Knowledge — the only thing that ever touches the internet:**
+- Say *"Look up electric cars online"* — he reads Wikipedia's free knowledge API, speaks you a
+  summary, and saves it into his `knowledge\` folder as a local file.
+- Say *"What do you know about electric cars"* — he answers from what he has saved.
+- Once every 24 hours (config: `knowledge.update_interval_hours`) he quietly re-checks his
+  topics, saves anything new as an **Update** section, and next time you wake him he says
+  *"While you were away, I learned something new about..."*
+
+**Safety rails on both systems:**
+- Every skill runs in a separate sandboxed process with a timeout — a buggy or stuck skill can
+  never freeze or crash Max.
+- A skill that fails its safety test is parked as `.broken` and never runs.
+- Max never executes code he downloaded from the internet. The internet is used by exactly one
+  component: the knowledge reader (Wikipedia's free API, no account, no keys).
+- Skills are code written by a small local model — glance at the files in `skills\` sometimes,
+  and delete anything you don't like. Set `knowledge.enabled: false` in `config.yaml` to make
+  him fully offline.
+
 ## Getting to know each other
 
 The **first time you ever run Max**, he introduces himself and asks what to call you. From then

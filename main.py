@@ -1,4 +1,5 @@
 import logging
+import re
 import sys
 import threading
 from datetime import datetime
@@ -6,11 +7,13 @@ from datetime import datetime
 from audio_io import Microphone, record_command
 from brain import Brain
 from config import ROOT, load_config
+from knowledge import KnowledgeBase
 from memory import Memory
 from mood import detect_mood
 from personality import system_prompt
 from reminders import ReminderChecker, ReminderStore, parse_reminder
 from safety import disk_report
+from skills_manager import SkillManager
 from stt import Transcriber
 from tts import make_tts
 from wake_word import WakeWord
@@ -57,6 +60,9 @@ def main():
     stt = Transcriber(cfg["stt"])
     store = ReminderStore(DATA / "reminders.json")
     ReminderChecker(cfg["reminders"], store, speak).start()
+    skills = SkillManager(cfg)
+    kb = KnowledgeBase(cfg)
+    kb.start()
 
     muted_file = DATA / "muted.flag"
     state = {"muted": muted_file.exists()}
@@ -93,6 +99,9 @@ def main():
     while True:
         try:
             wake.wait(mic)
+            news = kb.collect_pending()
+            if news and not state["muted"]:
+                speak("While you were away, I learned something new about " + ", ".join(news[:3]) + ".")
             audio = record_command(mic, cfg["audio"])
             text = stt.transcribe(audio)
             if not text:
@@ -176,6 +185,53 @@ def main():
             if "unload your brain" in low or "save memory" in low:
                 brain.unload()
                 speak("Brain parked to save memory. Say anything to wake it up.")
+                continue
+
+            if "create a skill" in low or "make a skill" in low or "new skill" in low:
+                desc = low
+                for key in (
+                    "create a skill that", "create a skill to", "make a skill that",
+                    "make a skill to", "create a skill", "make a skill", "new skill",
+                ):
+                    if key in desc:
+                        desc = desc.split(key, 1)[1].strip(" ,.")
+                        break
+                speak("Give me a moment, I'm writing that skill.")
+                speak(skills.create(desc))
+                continue
+
+            if "list your skills" in low or "what skills" in low:
+                speak(skills.describe())
+                continue
+
+            if "delete the skill" in low or "remove the skill" in low:
+                skill_name = re.sub(r".*?(?:delete|remove) the skill(?: called| named)?", "", low).strip(" ,.")
+                speak(skills.delete(skill_name or "unknown"))
+                continue
+
+            skill = skills.match(low)
+            if skill is not None:
+                speak(skills.run(skill, text))
+                continue
+
+            if "look up" in low or "research" in low or "search online" in low:
+                topic = re.sub(r".*?(?:look up|research|search online)", "", low).strip(" ,.?")
+                topic = topic.replace("online", "").strip(" ,.?")
+                if not topic:
+                    speak("Look up what? Say: look up, then the topic.")
+                    continue
+                speak("Checking the internet. One moment.")
+                speak(kb.look_up(topic))
+                continue
+
+            if "what do you know about" in low:
+                topic = low.split("what do you know about", 1)[1].strip(" ,.?")
+                found = kb.recall(topic)
+                speak(
+                    found
+                    if found
+                    else f"I don't know anything about {topic} yet. Say: look up {topic} online."
+                )
                 continue
 
             mood_note = detect_mood(low)
