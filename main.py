@@ -4,6 +4,7 @@ import sys
 import threading
 from datetime import datetime
 
+import body
 from audio_io import Microphone, record_command
 from brain import Brain
 from config import ROOT, load_config
@@ -64,6 +65,7 @@ def main():
     skills = SkillManager(cfg)
     kb = KnowledgeBase(cfg)
     kb.start()
+    body.watch_battery(speak)
 
     def brain_state():
         try:
@@ -74,6 +76,7 @@ def main():
             "friend_name": name,
             "now": datetime.now().strftime("%A at %H:%M"),
             "disk_free_percent": round(disk_free_percent(), 1),
+            "vitals": body.vitals(),
             "upcoming_reminders": [i["text"] for i in store.upcoming(within_hours=24)][:3],
             "skills": [i["name"] for i in skills.skills.values() if i["ok"]],
             "memory_facts": memory.facts[-5:],
@@ -85,6 +88,7 @@ def main():
 
     YES_ANSWERS = {"yes", "yeah", "yep", "sure", "do it", "build it", "yes please", "go ahead", "ok", "okay"}
     NO_ANSWERS = {"no", "nope", "not now", "no thanks"}
+    pending_power = {"action": None}
 
     muted_file = DATA / "muted.flag"
     state = {"muted": muted_file.exists()}
@@ -137,6 +141,7 @@ def main():
                 continue
             logging.info("HEARD: %s", text)
             low = text.lower()
+            bare = low.strip(" .!")
             now = datetime.now()
 
             if state["muted"]:
@@ -150,14 +155,38 @@ def main():
                 speak("Shutting down. See you soon.")
                 break
 
-            if "unmute" in low:
+            if "unmute" in low and "volume" not in low:
                 speak("I'm not muted right now.")
                 continue
 
-            if "mute" in low or "go quiet" in low:
+            if "volume" in low:
+                if "up" in low:
+                    speak(body.volume(delta=0.1))
+                elif "down" in low:
+                    speak(body.volume(delta=-0.1))
+                elif "unmute" in low:
+                    speak(body.volume(mute=False))
+                elif "mute" in low:
+                    speak(body.volume(mute=True))
+                else:
+                    speak("Volume up, down, or mute - which one?")
+                continue
+
+            if ("mute" in low and "yourself" in low) or "go quiet" in low:
                 state["muted"] = True
                 muted_file.touch()
                 speak("Going quiet. Use the wake word and say unmute to bring me back.")
+                continue
+
+            if pending_power["action"]:
+                if bare in YES_ANSWERS:
+                    action = pending_power["action"]
+                    pending_power["action"] = None
+                    speak(f"Okay. {action} in ten seconds. Say cancel that to stop it.")
+                    body.power(action)
+                else:
+                    pending_power["action"] = None
+                    speak("Cancelled.")
                 continue
 
             if "your name" in low or "who are you" in low:
@@ -216,9 +245,7 @@ def main():
                 speak("Brain parked to save memory. Say anything to wake it up.")
                 continue
 
-            bare = low.strip(" .!")
-            if bare in YES_ANSWERS and inner.last_skill_offer:
-                idea = inner.last_skill_offer
+            if bare in YES_ANSWERS and inner.last_skill_offer:                idea = inner.last_skill_offer
                 inner.last_skill_offer = None
                 speak("On it. Give me a moment.")
                 speak(skills.create(idea))
@@ -262,6 +289,50 @@ def main():
                 except Exception:
                     pass
                 speak(" ".join(parts))
+                continue
+
+            if "cancel that" in low:
+                pending_power["action"] = None
+                try:
+                    body.cancel_power()
+                    speak("Cancelled.")
+                except Exception:
+                    speak("There's nothing to cancel.")
+                continue
+
+            if "shut down the laptop" in low or "shut yourself down" in low or "power off" in low:
+                pending_power["action"] = "shutdown"
+                speak("That powers me off completely. Say yes to confirm.")
+                continue
+
+            if "restart" in low:
+                pending_power["action"] = "restart"
+                speak("That restarts the whole laptop. Say yes to confirm.")
+                continue
+
+            if "go to sleep" in low or "sleep now" in low:
+                speak("Sleeping. Wake me when you're back.")
+                body.power("sleep")
+                continue
+
+            if "lock" in low and ("laptop" in low or "yourself" in low or "screen" in low):
+                body.power("lock")
+                continue
+
+            if "battery" in low or "how do you feel" in low or "body check" in low:
+                speak(body.body_report())
+                continue
+
+            if "plugged in" in low or "usb" in low or "what's connected" in low:
+                speak(body.usb_report())
+                continue
+
+            if "on my network" in low or "nearby devices" in low or "who else is on" in low:
+                speak(body.neighbors_report())
+                continue
+
+            if low.startswith("open "):
+                speak(body.open_app(low[5:].strip(" .")))
                 continue
 
             if "create a skill" in low or "make a skill" in low or "new skill" in low:

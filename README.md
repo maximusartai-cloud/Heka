@@ -117,6 +117,33 @@ full, free up space first. Max's nightly check will warn you when free space dro
 Do **not** install the voice-cloning model (`create_voice.py`) unless you have 7+ GB free —
 it adds roughly 5 GB.
 
+## One with the laptop
+
+Max isn't an app sitting on top — he's wired into the machine:
+
+**His body (battery, brain, memory):**
+- *"How do you feel?"* / *"Body check"* — battery, processor, memory, disk, spoken like a person.
+- He **watches his own battery**: at 20% he asks to be plugged in, at 10% he insists.
+- His inner mind sees his vitals too, so his thoughts can react to his own state.
+
+**Power — always with confirmation:**
+- *"Shut down the laptop"* / *"Restart"* → he asks, you say "yes" (or anything else cancels).
+- You get a **10-second window**: *"Max, cancel that"* stops it even after confirmation.
+- *"Go to sleep"* / *"Lock yourself"* act instantly (harmless, reversible).
+
+**His senses:**
+- *"What's plugged in?"* — lists USB devices connected to him.
+- *"Who's on my network?"* — reads the local network neighbor list (passive; he never attacks
+  or probes other devices).
+- *"Volume up / down / mute the volume"* — controls the laptop's real master volume.
+- *"Open Chrome / Edge / Calculator / Notepad / Files / Task Manager / Settings / Bluetooth /
+  Spotify"*.
+
+**Honest Bluetooth note:** today's Windows tools don't let a local assistant pair Bluetooth
+devices by itself — pairing still happens in Windows settings. Say *"Open Bluetooth"* and he
+takes you right there; once your speaker/headphones are paired and connected, he controls their
+volume like his own voice.
+
 ## Max's own mind
 
 Max has a background inner voice. Every few hours (config: `selfbrain.thought_interval_hours`)
