@@ -1508,6 +1508,7 @@ std::string AppointmentPath() { return ConfigDir() + "appointments.csv"; }
 struct AppointmentState {
     std::string id;
     std::string event;
+    std::string branch = "unknown";
     std::string date;
     std::string time;
     int duration = 30;
@@ -1520,7 +1521,6 @@ std::vector<AppointmentState> ResolveAppointments() {
     std::vector<AppointmentState> states;
     for (const std::string& line : FileLines(AppointmentPath())) {
         std::vector<std::string> p = CsvSplit(line);
-        if (p.size() < 8) continue;
         AppointmentState* s = nullptr;
         for (AppointmentState& st : states) {
             if (st.id == p[1]) {
@@ -1532,15 +1532,20 @@ std::vector<AppointmentState> ResolveAppointments() {
             AppointmentState n;
             n.id = p[1];
             n.event = p[3];
-            n.date = p[4];
-            n.time = p[5];
+            std::size_t off = 4;
+            if (p.size() >= 9) {
+                n.branch = p[off++];
+            }
+            if (p.size() < off + 5) continue;
+            n.date = p[off];
+            n.time = p[off + 1];
             try {
-                n.duration = std::stoi(p[6]);
+                n.duration = std::stoi(p[off + 2]);
             } catch (...) {
                 n.duration = 30;
             }
-            n.note = p[7];
-            n.status = p[8];
+            n.note = p[off + 3];
+            n.status = p[off + 4];
             n.added = p[0];
             states.push_back(n);
         } else if (s) {
@@ -3354,8 +3359,9 @@ bool ExecuteIntent(const std::string& tag_inner) {
         }
         std::string id = FreshPartyId(AppointmentPath(), "APT");
         bool saved = AppendVerified(
-            AppointmentPath(), WasteStamp() + "," + id + ",ADD," + date +
-                                   "," + time_txt + "," +
+            AppointmentPath(), WasteStamp() + "," + id + ",ADD," +
+                                   BranchColumn() + "," + date + "," +
+                                   time_txt + "," +
                                    std::to_string(duration) + "," +
                                    CsvSafe(note) + ",ACTIVE");
         Speak(saved ? "Saved. Appointment " + id + ": " + event_name + ", " +
@@ -3477,9 +3483,12 @@ bool ExecuteIntent(const std::string& tag_inner) {
         bool saved = AppendVerified(
             AppointmentPath(),
             WasteStamp() + "," + target->id + "," +
-                (cancelling ? "CANCEL" : "COMPLETE") + "," + target->date +
-                "," + target->time + "," + std::to_string(target->duration) +
-                "," + CsvSafe(target->note) + "," +
+                (cancelling ? "CANCEL" : "COMPLETE") + "," +
+                (target->branch == "unknown" ? BranchColumn()
+                                             : target->branch) +
+                "," + target->date + "," + target->time + "," +
+                std::to_string(target->duration) + "," +
+                CsvSafe(target->note) + "," +
                 (cancelling ? "CANCELLED" : "COMPLETED"));
         Speak(saved ? (cancelling ? "Cancelled. The history stays."
                                   : "Completed. Well done.")

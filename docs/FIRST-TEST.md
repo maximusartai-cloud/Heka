@@ -135,6 +135,7 @@ anything during the test.
 | J12 | Open the board | Appointments, Customers, and Weekly report sections visible, read-only |
 | J13 | Restart Heka | appointments/customers survive; backup folder contains both new files |
 | J14 | Full checklist run with Wi-Fi off | everything works |
+| J15 | Open `appointments.csv` | new ADD/CANCEL/COMPLETE rows carry the branch ID (or `unknown` if no branch set up); any old rows still read correctly |
 
 ## Report back
 
