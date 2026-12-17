@@ -3,10 +3,10 @@
 How every version is proven before it ships. Nothing merges with an unchecked box
 on the current version.
 
-## Automated (GitHub Actions — set up in v1.2)
+## Automated (GitHub Actions — live, `.github/workflows/build.yml`)
 
-- [ ] Compiles clean: Windows (MSVC), Linux (GCC), macOS (Clang)
-- [ ] Zero warnings with warnings-as-errors on
+- [ ] Compiles clean on Windows (MSVC, `windows-latest`) on every version tag
+- [ ] The built `heka-windows-amd64.zip` attaches to the GitHub release automatically
 
 ## Manual — Windows (run on real hardware before release)
 

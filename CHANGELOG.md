@@ -12,14 +12,15 @@ This project follows [Semantic Versioning](https://semver.org/).
 - **Register dial** — *"talk formal"* switches to the strict standard register of whatever language is being spoken (فصحى, formal English, …); *"talk normal"* returns to casual spoken language. Spoken intent `[ACTION:register:formal|normal]`, remembered in `soul.ini`.
 - **Script-based language routing** — the mouth is chosen from the actual characters of each reply (Arabic, Hebrew, Greek, Cyrillic, Devanagari, Bengali, Tamil, Thai, kana, han, hangul, Latin), with English fallback and last-resort first-voice fallback.
 - **The name picks the voice** — at the naming ritual and at renaming, the brain judges the name's gender and draws a random voice from a male or female bank (three public voices each, all passing the whisper round-trip intelligibility test). The pick is remembered in `soul.ini`; neutral names keep automatic per-language routing.
+- **One-double-click install** — `installer/Install-Heka.bat`: the buyer saves one file and double-clicks it. No terminal, no Visual Studio, no CMake. The ready-made program comes from GitHub Releases (built by CI, `.github/workflows/build.yml`); building from source is only a silent fallback.
 - Ears documentation corrected: whisper hears ~100 languages; replies answer in the user's language whatever it is.
 
 ### Changed
 - The mouth picker no longer assumes exactly two voices; voices are scanned, ranked (main voice → language match → English → first found), and used per reply.
 - `VoiceReady` now requires at least one voice of any language, not two specific files.
 
-[1.1.0]: https://github.com/maximusartai-cloud/Max/releases/tag/v1.1.0
-[1.0.0]: https://github.com/maximusartai-cloud/Max/releases/tag/v1.0.0
+[1.1.0]: https://github.com/maximusartai-cloud/Heka/releases/tag/v1.1.0
+[1.0.0]: https://github.com/maximusartai-cloud/Heka/releases/tag/v1.0.0
 
 ## [1.0.0] - first contact
 

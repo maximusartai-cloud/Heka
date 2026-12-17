@@ -27,12 +27,13 @@ The unnamed assistant, for PC only.
 - **Any Piper voice addable in one command** (`Add-Voice.ps1`) — the language list is never closed
 - **Custom voice slot** — a personally-trained voice becomes the assistant's main voice
 - **Register dial** — spoken switch between strict/formal (فصحى) and casual/colloquial, in every language
+- **The name picks the voice** — male name → male voice, female name → female voice
+- **One-double-click install** — `Install-Heka.bat` does everything; prebuilt program from Releases via CI; no developer tools, no terminal, ever
 
 ---
 
 ## v1.2.0 — HANDS-FREE (next)
 
-- **Prebuilt binaries for every release** (GitHub Actions CI) — buyers stop needing Build Tools entirely; install becomes download → double-click → speak its name
 - Silence detection: stop listening when the user stops talking (replaces the fixed 7 s window)
 - Wake-word option ("Hey…"): continuous listening, off by default
 - Interruption: barge in while it is speaking

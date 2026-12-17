@@ -1,0 +1,36 @@
+name: build
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: configure
+        run: cmake -B build
+
+      - name: build
+        run: cmake --build build --config Release
+
+      - name: package
+        shell: pwsh
+        run: Compress-Archive -Path build/Release/heka.exe -DestinationPath heka-windows-amd64.zip
+
+      - name: upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: heka-windows-amd64
+          path: heka-windows-amd64.zip
+
+      - name: attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: gh release create "$env:GITHUB_REF_NAME" heka-windows-amd64.zip --title "$env:GITHUB_REF_NAME" --notes "Heka $env:GITHUB_REF_NAME - the unnamed assistant." --clobber

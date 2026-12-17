@@ -16,17 +16,15 @@ And it never leaves your machine.
 
 ## Quick start (Windows)
 
-1. Install **[Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-studio-build-tools/)** with the *C++ desktop* workload, and [CMake](https://cmake.org/download/) — one time only. (Prebuilt releases are coming in v1.2.)
-2. Download this repository: green **Code** button → *Download ZIP* → extract.
-3. Open PowerShell in the extracted folder and run:
+**The whole setup is one double-click.**
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\installer\Heka-Setup.ps1
-```
+1. Save this one file: **[Install-Heka.bat](https://github.com/maximusartai-cloud/Heka/raw/main/installer/Install-Heka.bat)** (right-click → *Save as*).
+2. Double-click it. If Windows shows a blue warning, click **More info → Run anyway** (normal for any installer that is not a big company).
+3. Wait. It installs the engine, a brain fitted to your RAM, the **ears** (~100 languages understood), the **mouths** (19 languages spoken), fetches the ready-made Heka program, and **opens Heka by itself**.
 
-The script installs the engine, a brain fitted to your RAM, its **ears** (speech-to-text, ~100 languages understood) and its **mouths** (speech-to-voice, 19 languages spoken), builds the app, and puts a **Heka** shortcut on your desktop.
+4. Press **Ctrl+Alt+J** and **say its name**. From that moment, it exists.
 
-4. Launch it, press **Ctrl+Alt+J**, and **say its name**. From that moment, it exists.
+No terminals. No Visual Studio. No CMake. Nothing to type — not even during install. (If no ready-made program has been published yet, the installer says so plainly and everything else is already in place.)
 
 ## First contact — spoken, not typed
 

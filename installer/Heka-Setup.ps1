@@ -1,13 +1,16 @@
 # ============================================================================
-#  Heka v1.1.0 - one-command Windows setup (voice edition)
+#  Heka v1.1.0 - one-double-click Windows setup
 #
-#  Heka is voice-only. This installs everything it needs to hear and speak:
+#  The buyer double-clicks Install-Heka.bat. That is the whole experience.
+#  No terminal skills, no Visual Studio, no CMake. This script does everything:
 #    1. Creates C:\Heka (program, brain\, voice\)
 #    2. Finds or downloads the llama.cpp engine (CPU, no GPU needed)
-#    3. Reads your machine and downloads the brain that FITS it
+#    3. Reads the machine and downloads the brain that FITS it
 #    4. Downloads its ears (whisper.cpp, ~100 languages understood) and
-#       its mouths (Piper, 19 languages spoken out of the box)
-#    5. Builds Heka from source (needs MSVC Build Tools + CMake)
+#       its mouths (Piper, 19 languages spoken)
+#    5. Downloads the ready-made Heka program from Releases (builds from
+#       source ONLY if a ready-made copy does not exist and the tools exist)
+#    6. Creates the desktop shortcut and opens Heka
 #
 #  The naming ritual happens inside the app - by voice, not by typing.
 #  Autostart is decided by spoken consent inside the app.
@@ -149,44 +152,52 @@ foreach ($vp in $VoicePack) {
 }
 Write-Host "    mouths ready (19 languages)" -ForegroundColor Green
 
-# --- 5. source ---------------------------------------------------------------
-Write-Host "==> 5/6 Source" -ForegroundColor Cyan
-$repoSrc = "$PSScriptRoot\..\src\heka.cpp"
-$repoCMake = "$PSScriptRoot\..\CMakeLists.txt"
-if (-not (Test-Path $repoSrc)) {
-    $repoSrc = "$Install\src\heka.cpp"
-    if (-not (Test-Path $repoSrc)) {
-        Write-Host "    heka.cpp not found - run this script from the repository folder." -ForegroundColor Red
-        exit 1
+# --- 5. Heka itself (prebuilt - no developer tools, no compiling) ------------
+Write-Host "==> 5/6 Heka itself" -ForegroundColor Cyan
+$ExeDir = "$Install\build\Release"
+$exe = "$ExeDir\heka.exe"
+New-Item -ItemType Directory -Force -Path $ExeDir | Out-Null
+$got = $false
+try {
+    $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/maximusartai-cloud/Heka/releases/latest" -Headers @{ 'User-Agent' = 'Heka-Setup' }
+    $asset = $rel.assets | Where-Object { $_.name -eq "heka-windows-amd64.zip" } | Select-Object -First 1
+    if ($asset) {
+        Write-Host "    downloading Heka (ready-made)..." -ForegroundColor DarkGray
+        $zip = "$Install\heka_prebuilt.zip"
+        Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip
+        Expand-Archive $zip -DestinationPath $ExeDir -Force
+        Remove-Item $zip -Force
+        $got = Test-Path $exe
+    }
+} catch { }
+if (-not $got) {
+    $cmake = Get-Command cmake -ErrorAction SilentlyContinue
+    $repoSrc = "$PSScriptRoot\..\src\heka.cpp"
+    if (-not (Test-Path $repoSrc)) { $repoSrc = "$Install\src\heka.cpp" }
+    if ($cmake -and (Test-Path $repoSrc)) {
+        Write-Host "    no ready-made copy yet - building from source..." -ForegroundColor DarkGray
+        Copy-Item (Resolve-Path $repoSrc) "$Install\src\heka.cpp" -Force
+        $repoCMake = "$PSScriptRoot\..\CMakeLists.txt"
+        if (Test-Path (Resolve-Path $repoCMake -ErrorAction SilentlyContinue)) {
+            Copy-Item (Resolve-Path $repoCMake) "$Install\CMakeLists.txt" -Force
+        }
+        Set-Location $Install
+        cmake -B build 2>&1 | Out-Null
+        cmake --build build --config Release
+        $got = ($LASTEXITCODE -eq 0) -and (Test-Path $exe)
     }
 }
-Copy-Item (Resolve-Path $repoSrc) "$Install\src\heka.cpp" -Force
-if (Test-Path (Resolve-Path $repoCMake -ErrorAction SilentlyContinue)) {
-    Copy-Item (Resolve-Path $repoCMake) "$Install\CMakeLists.txt" -Force
-}
-Write-Host "    source staged in $Install\src" -ForegroundColor DarkGray
-
-# --- 6. build ----------------------------------------------------------------
-Write-Host "==> 6/6 Build" -ForegroundColor Cyan
-$cmake = Get-Command cmake -ErrorAction SilentlyContinue
-if (-not $cmake) {
-    Write-Host "    CMake not found on this machine." -ForegroundColor Yellow
-    Write-Host "    Option A: install 'Visual Studio Build Tools' (C++ workload) + CMake, rerun." -ForegroundColor Yellow
-    Write-Host "    Option B: download the prebuilt heka.exe from the Releases page." -ForegroundColor Yellow
-    Write-Host "    (engine, brain, ears and mouths above are already installed - nothing is wasted)" -ForegroundColor DarkGray
+if (-not $got) {
+    Write-Host "    The ready-made Heka program is not published yet, and this" -ForegroundColor Yellow
+    Write-Host "    machine has no C++ build tools to make one." -ForegroundColor Yellow
+    Write-Host "    Everything else (engine, brain, ears, mouths) is installed." -ForegroundColor Yellow
+    Write-Host "    Ask for the heka-windows-amd64.zip release and place heka.exe in:" -ForegroundColor Yellow
+    Write-Host "    $ExeDir" -ForegroundColor Yellow
     exit 1
 }
-Set-Location $Install
-cmake -B build 2>&1 | Out-Null
-cmake --build build --config Release
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "    BUILD FAILED - send the errors above to support." -ForegroundColor Red
-    exit 1
-}
-$exe = "$Install\build\Release\heka.exe"
-Write-Host "    built: $exe" -ForegroundColor Green
+Write-Host "    Heka is ready: $exe" -ForegroundColor Green
 
-# --- shortcuts ---------------------------------------------------------------
+# --- 6. welcome --------------------------------------------------------------
 $desktop = [Environment]::GetFolderPath("Desktop")
 $ws = New-Object -ComObject WScript.Shell
 $lnk = $ws.CreateShortcut("$desktop\Heka.lnk")
@@ -196,6 +207,7 @@ $lnk.Save()
 Write-Host "    desktop shortcut created" -ForegroundColor DarkGray
 
 Write-Host ""
-Write-Host "  DONE. Launch Heka, press Ctrl+Alt+J, and SPEAK its name." -ForegroundColor Green
+Write-Host "  DONE. Heka is opening now - press Ctrl+Alt+J and SPEAK its name." -ForegroundColor Green
 Write-Host "  There is nothing to type. Not now, not ever." -ForegroundColor Green
 Write-Host "  Nothing runs at startup unless you SAY yes, out loud." -ForegroundColor DarkGray
+Start-Process $exe
