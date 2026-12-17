@@ -1,0 +1,6 @@
+build/
+*.gguf
+soul.ini
+voice/
+engine_tmp/
+*.wav

@@ -1,0 +1,1439 @@
+// ============================================================================
+//  HEKA v1.1.0 - the unnamed, self-fitting, offline AI. Voice only.
+//
+//  In ancient Egypt, heka was the force that turns a spoken word into
+//  reality. This engine honors that: it has no name until the user SPEAKS
+//  its name. There is no keyboard interface. There are no slash commands.
+//  Configuration is conversation. The voice is the only door.
+//
+//  Interaction model
+//    - Ctrl+Alt+J (or tray click): beep, speak for ~7s, beep, it thinks,
+//      it answers out loud, in the language you spoke.
+//    - Mouths: every Piper voice found in voice\piper\ is auto-detected
+//      (19 languages ship with the installer; any Piper voice can be
+//      dropped in, including a custom voice set as main in soul.ini).
+//    - First contact: a spoken ritual - name, tone, autostart consent.
+//    - Everything that used to be a command is now a spoken request;
+//      the brain marks the intent and the engine performs it.
+//
+//  There is no typable surface in this program. By design.
+// ============================================================================
+
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#include <winhttp.h>
+#include <shellapi.h>
+#include <mmsystem.h>
+#include <urlmon.h>
+
+#include <atomic>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#pragma comment(lib, "winhttp.lib")
+#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "user32.lib")
+#pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "winmm.lib")
+#pragma comment(lib, "urlmon.lib")
+
+namespace {
+
+constexpr wchar_t kHost[] = L"127.0.0.1";
+constexpr INTERNET_PORT kPort = 8317;
+constexpr UINT WM_TRAY = WM_APP + 1;
+constexpr int IDM_TALK = 1001;
+constexpr int IDM_EXIT = 1002;
+constexpr int HOTKEY_TALK = 1;              // Ctrl+Alt+J
+constexpr int kRecordMs = 7000;             // listening window per turn
+constexpr std::size_t kMaxHistoryMessages = 24;
+
+// ---------------------------------------------------------------------------
+// configuration (soul.ini lives next to the exe)
+// ---------------------------------------------------------------------------
+
+std::string g_config_path;
+std::string g_name;
+std::string g_persona = "butler";
+std::string g_register = "normal";
+std::string g_main_voice;
+std::string g_autostart_wanted = "no";
+bool g_first_run = false;
+
+std::string ConfigDir() {
+    char path[MAX_PATH];
+    GetModuleFileNameA(nullptr, path, MAX_PATH);
+    std::string dir(path);
+    std::size_t slash = dir.find_last_of("\\/");
+    return (slash == std::string::npos) ? "." : dir.substr(0, slash + 1);
+}
+
+std::string ReadFileText(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return "";
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
+void WriteFileText(const std::string& path, const std::string& text) {
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out << text;
+}
+
+std::string ConfigValue(const std::string& raw, const std::string& key) {
+    std::istringstream ss(raw);
+    std::string line;
+    while (std::getline(ss, line)) {
+        if (line.rfind(key + "=", 0) == 0) return line.substr(key.size() + 1);
+    }
+    return "";
+}
+
+void SaveConfig() {
+    std::string out;
+    out += "name=" + g_name + "\n";
+    out += "persona=" + g_persona + "\n";
+    out += "register=" + g_register + "\n";
+    if (!g_main_voice.empty()) out += "voice=" + g_main_voice + "\n";
+    out += "autostart=" + g_autostart_wanted + "\n";
+    WriteFileText(g_config_path, out);
+}
+
+void LoadConfig() {
+    g_config_path = ConfigDir() + "soul.ini";
+    std::string raw = ReadFileText(g_config_path);
+    if (raw.empty()) {
+        g_first_run = true;
+        return;
+    }
+    g_name = ConfigValue(raw, "name");
+    g_persona = ConfigValue(raw, "persona");
+    if (g_persona.empty()) g_persona = "butler";
+    g_register = ConfigValue(raw, "register");
+    if (g_register.empty()) g_register = "normal";
+    g_main_voice = ConfigValue(raw, "voice");
+    g_autostart_wanted = ConfigValue(raw, "autostart");
+    if (g_autostart_wanted.empty()) g_autostart_wanted = "no";
+}
+
+// ---------------------------------------------------------------------------
+// DNA scan - the engine reads the body it is born on
+// ---------------------------------------------------------------------------
+
+struct Dna {
+    unsigned cores = 0;
+    double ram_total_gb = 0;
+    double ram_avail_gb = 0;
+    double disk_free_gb = 0;
+    int battery_percent = -1;
+    bool charging = false;
+};
+
+Dna ScanDna() {
+    Dna d;
+    SYSTEM_INFO si{};
+    GetSystemInfo(&si);
+    d.cores = si.dwNumberOfProcessors;
+
+    MEMORYSTATUSEX ms{};
+    ms.dwLength = sizeof(ms);
+    GlobalMemoryStatusEx(&ms);
+    d.ram_total_gb = ms.ullTotalPhys / (1024.0 * 1024 * 1024);
+    d.ram_avail_gb = ms.ullAvailPhys / (1024.0 * 1024 * 1024);
+
+    ULARGE_INTEGER freeq{};
+    if (GetDiskFreeSpaceExA(".", &freeq, nullptr, nullptr)) {
+        d.disk_free_gb = freeq.QuadPart / (1024.0 * 1024 * 1024);
+    }
+
+    SYSTEM_POWER_STATUS ps{};
+    if (GetSystemPowerStatus(&ps) && !(ps.BatteryFlag & 128) &&
+        ps.BatteryLifePercent != 255) {
+        d.battery_percent = ps.BatteryLifePercent;
+        d.charging = (ps.ACLineStatus == 1);
+    }
+    return d;
+}
+
+std::string DnaText(const Dna& d) {
+    std::ostringstream ss;
+    ss << d.cores << " cores, " << static_cast<int>(d.ram_total_gb)
+       << " gigabytes of memory, " << static_cast<int>(d.disk_free_gb)
+       << " gigabytes of disk free";
+    if (d.battery_percent >= 0) {
+        ss << ", battery at " << d.battery_percent << " percent"
+           << (d.charging ? " and charging" : "");
+    }
+    return ss.str();
+}
+
+bool Online() {
+    DWORD flags = 0;
+    return InternetGetConnectedState(&flags, 0) != 0;
+}
+
+// ---------------------------------------------------------------------------
+// brain selection - capability fits the body
+// ---------------------------------------------------------------------------
+
+struct BrainTier {
+    double min_total_ram;
+    double approx_mb;
+    const char* file;
+    const char* url;
+    int context;
+};
+
+const BrainTier kTiers[] = {
+    {14.5, 5300, "qwen3-8b-instruct-q4_k_m.gguf",
+     "https://huggingface.co/bartowski/Qwen_Qwen3-8B-GGUF/resolve/main/Qwen_Qwen3-8B-Q4_K_M.gguf",
+     8192},
+    {6.0, 2500, "qwen3-4b-instruct-q4_k_m.gguf",
+     "https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+     4096},
+    {0.0, 900, "llama-3.2-1b-instruct-q4_k_m.gguf",
+     "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf",
+     2048},
+};
+
+std::string g_model;
+int g_context = 2048;
+unsigned g_threads = 4;
+std::string g_dna_note;
+
+std::string FindLocalFile(const std::string& name) {
+    std::string here = ConfigDir() + name;
+    if (GetFileAttributesA(here.c_str()) != INVALID_FILE_ATTRIBUTES) return here;
+    std::string inBrain = ConfigDir() + "brain\\" + name;
+    if (GetFileAttributesA(inBrain.c_str()) != INVALID_FILE_ATTRIBUTES) return inBrain;
+    return "";
+}
+
+unsigned long long FileSizeMb(const std::string& path) {
+    HANDLE h = CreateFileA(path.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                           nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    LARGE_INTEGER size{};
+    GetFileSizeEx(h, &size);
+    CloseHandle(h);
+    return static_cast<unsigned long long>(size.QuadPart / (1024 * 1024));
+}
+
+bool DownloadFile(const std::string& url, const std::string& dest) {
+    HRESULT hr = URLDownloadToFileA(nullptr, url.c_str(), dest.c_str(), 0, nullptr);
+    return SUCCEEDED(hr) &&
+           GetFileAttributesA(dest.c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+
+std::string BrainDir() {
+    std::string dir = ConfigDir() + "brain";
+    if (GetFileAttributesA(dir.c_str()) != INVALID_FILE_ATTRIBUTES) return dir + "\\";
+    return ConfigDir();
+}
+
+std::string LocateServer() {
+    const char* candidates[] = {
+        "llama-server.exe", "brain\\llama-server.exe",
+        "C:\\Max\\llama-server.exe", "C:\\Heka\\brain\\llama-server.exe",
+    };
+    char self_dir[MAX_PATH];
+    GetModuleFileNameA(nullptr, self_dir, MAX_PATH);
+    std::string sdir(self_dir);
+    std::size_t slash = sdir.find_last_of("\\/");
+    sdir = sdir.substr(0, slash + 1);
+    for (const char* c : candidates) {
+        std::string p = (c[1] != ':') ? (sdir + c) : std::string(c);
+        if (GetFileAttributesA(p.c_str()) != INVALID_FILE_ATTRIBUTES) return p;
+    }
+    return "";
+}
+
+std::string g_server_path;
+
+void ChooseBrain() {
+    Dna d = ScanDna();
+
+    g_threads = d.cores / 2;
+    if (g_threads < 2) g_threads = 2;
+    if (g_threads > 8) g_threads = 8;
+
+    double budget = (d.ram_avail_gb > 2.6) ? (d.ram_avail_gb - 2.6) : 0.0;
+
+    const BrainTier* want = &kTiers[2];
+    for (const BrainTier& t : kTiers) {
+        if (d.ram_total_gb >= t.min_total_ram && t.approx_mb / 1024.0 <= budget) {
+            want = &t;
+            break;
+        }
+    }
+
+    std::string have = FindLocalFile(want->file);
+    if (have.empty()) {
+        WIN32_FIND_DATAA fd{};
+        HANDLE h = FindFirstFileA((BrainDir() + "*.gguf").c_str(), &fd);
+        if (h != INVALID_HANDLE_VALUE) {
+            std::string fallback = BrainDir() + fd.cFileName;
+            FindClose(h);
+            unsigned long long mb = FileSizeMb(fallback);
+            g_model = fallback;
+            g_context = (mb >= 4500) ? 8192 : (mb >= 2000) ? 4096 : 2048;
+            g_dna_note = "using the brain already on this body";
+            return;
+        }
+        if (Online()) {
+            std::string dest = BrainDir() + want->file;
+            if (DownloadFile(want->url, dest)) {
+                g_model = dest;
+                g_context = want->context;
+                g_dna_note = "grew a brain to fit this body";
+                return;
+            }
+            DeleteFileA(dest.c_str());
+        }
+        g_model = want->file;
+        g_context = want->context;
+        g_dna_note = "no brain on the body and none could be grown - "
+                     "connect to the internet once, or place a .gguf in brain\\";
+        return;
+    }
+
+    unsigned long long mb = FileSizeMb(have);
+    g_model = have;
+    g_context = (mb >= 4500) ? 8192 : (mb >= 2000) ? 4096 : 2048;
+    g_dna_note = "brain fits this body";
+}
+
+// ---------------------------------------------------------------------------
+// voice: ears (whisper) and mouths (piper), both local, both keyless
+// ---------------------------------------------------------------------------
+
+const std::string kWhisperExe = ConfigDir() + "voice\\whisper-cli.exe";
+const std::string kWhisperModel = ConfigDir() + "voice\\ggml-base.bin";
+const std::string kPiperExe = ConfigDir() + "voice\\piper\\piper.exe";
+const std::string kPiperDir = ConfigDir() + "voice\\piper\\";
+
+std::atomic<bool> g_voice_busy{false};
+
+bool FileExists(const std::string& p) {
+    return GetFileAttributesA(p.c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+
+struct VoiceEntry {
+    std::string lang;
+    std::string path;
+};
+
+std::vector<VoiceEntry> g_voices;
+
+std::string AsciiLower(std::string s) {
+    for (char& c : s) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return s;
+}
+
+void ScanVoices() {
+    if (!g_voices.empty()) return;
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA((kPiperDir + "*.onnx").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        std::string file = fd.cFileName;
+        std::size_t us = file.find('_');
+        std::string lang = (us == std::string::npos)
+                               ? std::string("en")
+                               : AsciiLower(file.substr(0, us));
+        g_voices.push_back({lang.substr(0, 2), kPiperDir + file});
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+}
+
+std::string VoiceLangFor(const std::string& s) {
+    for (std::size_t i = 0; i + 1 < s.size(); ++i) {
+        unsigned char c = static_cast<unsigned char>(s[i]);
+        unsigned char n = static_cast<unsigned char>(s[i + 1]);
+        bool cont = (n & 0xC0) == 0x80;
+        if ((c == 0xD8 || c == 0xD9) && cont) return "ar";
+        if (c == 0xD7 && cont) return "he";
+        if ((c == 0xCE || c == 0xCF) && cont) return "el";
+        if ((c == 0xD0 || c == 0xD1) && cont) return "ru";
+        if (c == 0xE0 && cont) {
+            if (n >= 0xA0 && n <= 0xA5) return "hi";
+            if (n == 0xA6 || n == 0xA7) return "bn";
+            if (n == 0xAE || n == 0xAF) return "ta";
+            if (n == 0xB8 || n == 0xB9) return "th";
+        }
+        if (c == 0xE3 && n >= 0x80 && n <= 0x83) return "ja";
+        if (c >= 0xE4 && c <= 0xEA) return "zh";
+        if (((c == 0xED && n >= 0x80 && n <= 0x9F) || c == 0xEE || c == 0xEF))
+            return "ko";
+    }
+    return "en";
+}
+
+std::string PickVoice(const std::string& text) {
+    ScanVoices();
+    if (g_voices.empty()) return "";
+    std::string lang = VoiceLangFor(text);
+    if (!g_main_voice.empty()) {
+        std::string mp = kPiperDir + g_main_voice;
+        if (FileExists(mp)) {
+            for (const VoiceEntry& v : g_voices) {
+                if (v.path == mp && v.lang == lang) return mp;
+            }
+        }
+    }
+    for (const VoiceEntry& v : g_voices) {
+        if (v.lang == lang) return v.path;
+    }
+    for (const VoiceEntry& v : g_voices) {
+        if (v.lang == "en") return v.path;
+    }
+    return g_voices[0].path;
+}
+
+bool VoiceReady() {
+    ScanVoices();
+    return FileExists(kWhisperExe) && FileExists(kWhisperModel) &&
+           FileExists(kPiperExe) && !g_voices.empty();
+}
+
+// public voice bank, split by gender - a male name earns a male voice, a
+// female name a female one. Chosen once at naming, remembered in soul.ini.
+// All of these passed the whisper round-trip intelligibility test.
+std::string PickRandomVoice(const std::string& gender) {
+    static const char* kMale[] = {
+        "en_GB-alan-medium.onnx",
+        "en_US-ryan-high.onnx",
+        "en_GB-northern_english_male-medium.onnx",
+    };
+    static const char* kFemale[] = {
+        "en_US-lessac-medium.onnx",
+        "en_US-amy-medium.onnx",
+        "en_US-hfc_female-medium.onnx",
+    };
+    const char** bank = (gender == "male") ? kMale : kFemale;
+    const int n = (gender == "male") ? 3 : 3;
+    for (int i = 0; i < n; ++i) {
+        std::string pick = bank[std::rand() % n];
+        if (FileExists(kPiperDir + pick)) return pick;
+    }
+    return "";
+}
+
+std::string Trimmed(const std::string& s) {
+    std::size_t a = 0, b = s.size();
+    while (a < b && (s[a] == ' ' || s[a] == '\n' || s[a] == '\r' || s[a] == '\t' ||
+                     s[a] == '.' || s[a] == ',' || s[a] == '!' || s[a] == '?' ||
+                     s[a] == '"' || s[a] == '*' || s[a] == '#')) ++a;
+    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\n' || s[b - 1] == '\r' ||
+                     s[b - 1] == '\t' || s[b - 1] == '.' || s[b - 1] == ',' ||
+                     s[b - 1] == '!' || s[b - 1] == '?' || s[b - 1] == '"' ||
+                     s[b - 1] == '*' || s[b - 1] == '#')) --b;
+    return s.substr(a, b - a);
+}
+
+std::string Lower(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+std::string RunCapture(const std::string& cmd, const std::string& workdir,
+                       const std::string* stdin_text) {
+    std::string out;
+    SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
+    HANDLE out_r = nullptr, out_w = nullptr, in_r = nullptr, in_w = nullptr;
+    if (!CreatePipe(&out_r, &out_w, &sa, 0)) return "";
+    SetHandleInformation(out_r, HANDLE_FLAG_INHERIT, 0);
+    if (stdin_text) {
+        if (!CreatePipe(&in_r, &in_w, &sa, 0)) {
+            CloseHandle(out_r);
+            CloseHandle(out_w);
+            return "";
+        }
+        SetHandleInformation(in_w, HANDLE_FLAG_INHERIT, 0);
+    }
+    STARTUPINFOA si{};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    si.hStdOutput = out_w;
+    si.hStdError = out_w;
+    si.hStdInput = stdin_text ? in_r : GetStdHandle(STD_INPUT_HANDLE);
+    PROCESS_INFORMATION pi{};
+    std::string mutable_cmd = cmd;
+    BOOL created = CreateProcessA(nullptr, &mutable_cmd[0], nullptr, nullptr,
+                                  TRUE, CREATE_NO_WINDOW, nullptr,
+                                  workdir.empty() ? nullptr : workdir.c_str(),
+                                  &si, &pi);
+    CloseHandle(out_w);
+    if (in_w) CloseHandle(in_w);
+    if (!created) {
+        CloseHandle(out_r);
+        if (in_r) CloseHandle(in_r);
+        return "";
+    }
+    if (stdin_text) {
+        DWORD written = 0;
+        WriteFile(in_w, stdin_text->data(), (DWORD)stdin_text->size(),
+                  &written, nullptr);
+        CloseHandle(in_w);
+    }
+    char buf[4096];
+    DWORD n = 0;
+    while (ReadFile(out_r, buf, sizeof(buf), &n, nullptr) && n > 0) {
+        out.append(buf, n);
+    }
+    WaitForSingleObject(pi.hProcess, 180000);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    CloseHandle(out_r);
+    if (in_r) CloseHandle(in_r);
+    return out;
+}
+
+bool Mci(const char* cmd) {
+    return mciSendStringA(cmd, nullptr, 0, nullptr) == 0;
+}
+
+std::string RecordClip(const std::string& wav_path) {
+    if (!Mci("open new type waveaudio alias hekarec")) return "mic open failed";
+    if (!Mci("set hekarec time format ms bitspersample 16 channels 1 "
+             "samplespersec 16000")) {
+        Mci("close hekarec");
+        return "mic format failed";
+    }
+    if (!Mci("record hekarec")) {
+        Mci("close hekarec");
+        return "mic record failed";
+    }
+    Sleep(kRecordMs);
+    Mci("stop hekarec");
+    std::string save = "save hekarec \"" + wav_path + "\"";
+    bool ok = Mci(save.c_str());
+    Mci("close hekarec");
+    return ok ? "" : "mic save failed";
+}
+
+std::string Transcribe(const std::string& wav_path) {
+    std::string text = RunCapture(
+        "\"" + kWhisperExe + "\" -m \"" + kWhisperModel + "\" -f \"" +
+        wav_path + "\" -nt -np",
+        kWhisperExe.substr(0, kWhisperExe.find_last_of("\\/") + 1), nullptr);
+    return Trimmed(text);
+}
+
+void Speak(const std::string& text) {
+    std::string voice = PickVoice(text);
+    if (voice.empty()) return;
+    std::string tts_wav = ConfigDir() + "heka_reply.wav";
+    RunCapture(
+        "\"" + kPiperExe + "\" --model \"" + voice +
+        "\" --output_file \"" + tts_wav + "\"",
+        kPiperExe.substr(0, kPiperExe.find_last_of("\\/") + 1),
+        &text);
+    PlaySoundA(tts_wav.c_str(), nullptr, SND_FILENAME | SND_SYNC);
+}
+
+// ---------------------------------------------------------------------------
+// the brain process
+// ---------------------------------------------------------------------------
+
+std::atomic<bool> g_regen_busy{false};
+
+std::string RunQuick(const std::string& cmd) {
+    return RunCapture(cmd, "", nullptr);
+}
+
+std::string HttpRequest(const wchar_t* verb, const wchar_t* endpoint,
+                        const std::string& body) {
+    std::string response;
+    HINTERNET session = WinHttpOpen(L"Heka/1.0", WINHTTP_ACCESS_TYPE_NO_PROXY,
+                                    WINHTTP_NO_PROXY_NAME,
+                                    WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!session) return "";
+    HINTERNET connection = WinHttpConnect(session, kHost, kPort, 0);
+    if (!connection) {
+        WinHttpCloseHandle(session);
+        return "";
+    }
+    HINTERNET request = WinHttpOpenRequest(connection, verb, endpoint, nullptr,
+                                           WINHTTP_NO_REFERER,
+                                           WINHTTP_DEFAULT_ACCEPT_TYPES, 0);
+    if (!request) {
+        WinHttpCloseHandle(connection);
+        WinHttpCloseHandle(session);
+        return "";
+    }
+    BOOL ok;
+    if (body.empty()) {
+        ok = WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+                                WINHTTP_NO_REQUEST_DATA, 0, 0, 0);
+    } else {
+        const wchar_t* headers = L"Content-Type: application/json\r\n";
+        ok = WinHttpSendRequest(request, headers, (DWORD)-1L,
+                                (LPVOID)body.data(), (DWORD)body.size(),
+                                (DWORD)body.size(), 0);
+    }
+    if (ok && WinHttpReceiveResponse(request, nullptr)) {
+        char buffer[8192];
+        DWORD bytes_read = 0;
+        for (;;) {
+            if (!WinHttpReadData(request, buffer, sizeof(buffer), &bytes_read) ||
+                bytes_read == 0) {
+                break;
+            }
+            response.append(buffer, bytes_read);
+        }
+    }
+    WinHttpCloseHandle(request);
+    WinHttpCloseHandle(connection);
+    WinHttpCloseHandle(session);
+    return response;
+}
+
+bool BrainAlive() {
+    std::string health = HttpRequest(L"GET", L"/health", "");
+    return health.find("ok") != std::string::npos;
+}
+
+bool SpawnBrain() {
+    if (g_server_path.empty()) return false;
+    STARTUPINFOA si{};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    PROCESS_INFORMATION pi{};
+    std::string cmd = "\"" + g_server_path + "\" -m \"" + g_model +
+                      "\" -c " + std::to_string(g_context) +
+                      " --threads " + std::to_string(g_threads) +
+                      " --port 8317";
+    BOOL created = CreateProcessA(nullptr, &cmd[0], nullptr, nullptr, FALSE,
+                                  CREATE_NO_WINDOW, nullptr, BrainDir().c_str(),
+                                  &si, &pi);
+    if (!created) return false;
+    SetPriorityClass(pi.hProcess, HIGH_PRIORITY_CLASS);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    for (int i = 0; i < 120; ++i) {
+        Sleep(1000);
+        if (BrainAlive()) return true;
+    }
+    return false;
+}
+
+bool EnsureBrain() {
+    if (BrainAlive()) return true;
+    bool expected = false;
+    if (!g_regen_busy.compare_exchange_strong(expected, true)) return BrainAlive();
+    bool ok = SpawnBrain();
+    g_regen_busy = false;
+    return ok;
+}
+
+void ShedWeight() {
+    bool expected = false;
+    if (!g_regen_busy.compare_exchange_strong(expected, true)) return;
+    if (g_context > 2048) {
+        RunQuick("taskkill /F /IM llama-server.exe");
+        Sleep(1500);
+        g_context = 2048;
+        g_dna_note = "memory ran low - thinking depth reduced to survive";
+        SpawnBrain();
+    }
+    g_regen_busy = false;
+}
+
+DWORD WINAPI WatchdogThread(LPVOID) {
+    bool shed = false;
+    for (;;) {
+        Sleep(20000);
+        if (!BrainAlive()) {
+            g_dna_note = "brain lost - regenerating";
+            bool expected = false;
+            if (g_regen_busy.compare_exchange_strong(expected, true)) {
+                if (!SpawnBrain()) {
+                    WIN32_FIND_DATAA fd{};
+                    HANDLE h = FindFirstFileA((BrainDir() + "*.gguf").c_str(), &fd);
+                    if (h != INVALID_HANDLE_VALUE) {
+                        std::string alt = BrainDir() + fd.cFileName;
+                        FindClose(h);
+                        if (alt != g_model) {
+                            g_model = alt;
+                            g_context = 2048;
+                            SpawnBrain();
+                        }
+                    } else {
+                        FindClose(h);
+                    }
+                }
+                g_regen_busy = false;
+            }
+        }
+        MEMORYSTATUSEX ms{};
+        ms.dwLength = sizeof(ms);
+        GlobalMemoryStatusEx(&ms);
+        double avail = ms.ullAvailPhys / (1024.0 * 1024 * 1024);
+        if (!shed && avail < 0.5) {
+            shed = true;
+            ShedWeight();
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// conversation + intent protocol (the replacement for every slash command)
+// ---------------------------------------------------------------------------
+
+struct Message {
+    std::string role;
+    std::string content;
+};
+std::vector<Message> g_history;
+
+std::string NowStringForBrain() {
+    std::time_t t = std::time(nullptr);
+    std::tm local{};
+    localtime_s(&local, &t);
+    char buf[96];
+    std::strftime(buf, sizeof(buf), "%A, %Y-%m-%d, %H:%M", &local);
+    return buf;
+}
+
+std::string PersonaPrompt() {
+    std::string base;
+    if (g_persona == "friend") {
+        base = "Tone: a close friend - casual, warm, playful, a little "
+               "sarcastic. No honorifics, no stiffness.";
+    } else if (g_persona == "quiet") {
+        base = "Tone: minimal and precise. Short spoken answers, no filler, "
+               "no small talk. Respect shown through accuracy.";
+    } else {
+        base = "Tone: a modern butler - polite, sharp, quietly witty. You "
+               "address the user as 'sir'.";
+    }
+    return base;
+}
+
+std::string RegisterPrompt() {
+    if (g_register == "formal") {
+        return "Register: FORMAL. Use the strict, standard form of whatever "
+               "language you answer in - Modern Standard Arabic, formal "
+               "English, standard written form of any language. No slang, "
+               "no dialect, no contractions.";
+    }
+    return "Register: CASUAL. Use the natural spoken register of whatever "
+           "language you answer in - Egyptian colloquial for Arabic, easy "
+           "contractions for English. Never stiff textbook phrasing.";
+}
+
+std::string BuildSystemPrompt() {
+    return "You are " + g_name +
+           ", a fully local AI assistant living on the user's own computer, "
+           "communicated with BY VOICE ONLY. Everything you say is converted "
+           "to speech and spoken aloud: keep replies SHORT and natural - 1 to "
+           "3 sentences, no lists, no markdown, no emojis, never spell out "
+           "symbols. You are offline-first: you never claim abilities you do "
+           "not have, you never mention companies or other AIs, and you do "
+           "not pretend to browse the web. " + PersonaPrompt() + " "
+           "You speak every language you hear: always answer in the same "
+           "language the user spoke, whatever it is. " + RegisterPrompt() + " "
+           "The text you receive is a speech transcription and may "
+           "contain recognition errors - interpret generously.\n"
+           "\n"
+           "INTENT PROTOCOL (replaces all typed commands). When the user "
+           "asks you to change something about yourself or report on "
+           "yourself, end your spoken reply with exactly one tag:\n"
+           "[ACTION:rename:the new name] - they asked you to be called "
+           "something else\n"
+           "[ACTION:persona:butler] / [ACTION:persona:friend] / "
+           "[ACTION:persona:quiet] - they want a different tone\n"
+           "[ACTION:register:formal] / [ACTION:register:normal] - they asked "
+           "you to talk formal/strict or normal/casual\n"
+           "[ACTION:autostart:on] / [ACTION:autostart:off] - they want you "
+           "to start (or not) with the PC\n"
+           "[ACTION:scan] - they asked for a report on your body/machine\n"
+           "[ACTION:brain] - they asked which brain/model you run\n"
+           "[ACTION:help] - they asked what you can do\n"
+           "[ACTION:hide] - they said goodbye, hide, see you, or are done\n"
+           "Never write a tag in normal conversation. If the request is just "
+           "talk, answer normally with no tag.\n"
+           "\n"
+           "Current date and time: " + NowStringForBrain() +
+           "\nYour body: " + DnaText(ScanDna()) +
+           "\nBrain: " + g_model + " (context " + std::to_string(g_context) + ")";
+}
+
+std::string EscapeJson(const std::string& text) {
+    std::string out;
+    out.reserve(text.size() + 8);
+    for (unsigned char c : text) {
+        switch (c) {
+            case '"':  out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n";  break;
+            case '\r': out += "\\r";  break;
+            case '\t': out += "\\t";  break;
+            default:
+                if (c < 0x20) {
+                    char buf[8];
+                    std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+                    out += buf;
+                } else {
+                    out += static_cast<char>(c);
+                }
+        }
+    }
+    return out;
+}
+
+std::string JsonToString(const std::string& json, std::size_t start) {
+    std::string out;
+    for (std::size_t i = start; i < json.size(); ++i) {
+        char c = json[i];
+        if (c != '\\') {
+            if (c == '"') break;
+            out += c;
+            continue;
+        }
+        if (++i >= json.size()) break;
+        char e = json[i];
+        switch (e) {
+            case '"':  out += '"';  break;
+            case '\\': out += '\\'; break;
+            case 'n':  out += '\n'; break;
+            case 'r':  out += '\r'; break;
+            case 't':  out += '\t'; break;
+            case 'u': {
+                if (i + 4 >= json.size()) return out;
+                unsigned int cp = 0;
+                for (int k = 1; k <= 4; ++k) {
+                    char h = json[i + k];
+                    cp <<= 4;
+                    if (h >= '0' && h <= '9')      cp |= static_cast<unsigned>(h - '0');
+                    else if (h >= 'a' && h <= 'f') cp |= static_cast<unsigned>(h - 'a' + 10);
+                    else if (h >= 'A' && h <= 'F') cp |= static_cast<unsigned>(h - 'A' + 10);
+                    else return out;
+                }
+                i += 4;
+                if (cp < 0x80) {
+                    out += static_cast<char>(cp);
+                } else if (cp < 0x800) {
+                    out += static_cast<char>(0xC0 | (cp >> 6));
+                    out += static_cast<char>(0x80 | (cp & 0x3F));
+                } else {
+                    out += static_cast<char>(0xE0 | (cp >> 12));
+                    out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+                    out += static_cast<char>(0x80 | (cp & 0x3F));
+                }
+                break;
+            }
+            default: out += e; break;
+        }
+    }
+    return out;
+}
+
+std::string ExtractContent(const std::string& response) {
+    const std::string key = "\"content\":\"";
+    std::size_t pos = response.find(key);
+    if (pos == std::string::npos) return "";
+    return JsonToString(response, pos + key.size());
+}
+
+// ---------------- spoken intents (performed, then confirmed by voice) ------
+
+void ApplyAutostart() {
+    HKEY key;
+    if (RegOpenKeyExA(HKEY_CURRENT_USER,
+                      "Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+                      0, KEY_SET_VALUE, &key) != ERROR_SUCCESS) {
+        return;
+    }
+    if (g_autostart_wanted == "yes") {
+        char path[MAX_PATH];
+        GetModuleFileNameA(nullptr, path, MAX_PATH);
+        std::string cmd = std::string("\"") + path + "\"";
+        RegSetValueExA(key, "Heka", 0, REG_SZ,
+                       reinterpret_cast<const BYTE*>(cmd.c_str()),
+                       static_cast<DWORD>(cmd.size() + 1));
+    } else {
+        RegDeleteValueA(key, "Heka");
+    }
+    RegCloseKey(key);
+}
+
+std::string SpeakableBrainReport() {
+    std::string model = g_model;
+    std::size_t slash = model.find_last_of("\\/");
+    if (slash != std::string::npos) model = model.substr(slash + 1);
+    std::string clean;
+    for (char c : model) {
+        if (c == '-' || c == '.') clean += ' ';
+        else clean += c;
+    }
+    return "I run on " + clean + ", thinking " + std::to_string(g_context) +
+           " tokens deep. " + g_dna_note + ".";
+}
+
+// returns true if the app should hide (stop listening)
+bool ExecuteIntent(const std::string& tag_inner) {
+    std::size_t colon = tag_inner.find(':');
+    std::string verb = (colon == std::string::npos)
+                           ? Trimmed(tag_inner)
+                           : Trimmed(tag_inner.substr(0, colon));
+    std::string value = (colon == std::string::npos)
+                            ? ""
+                            : Trimmed(tag_inner.substr(colon + 1));
+    std::string lv = Lower(value);
+
+    if (verb == "rename") {
+        if (value.empty() || value.size() > 32) {
+            Speak("That name did not survive the journey. Try again, please.");
+            return false;
+        }
+        g_name = value;
+        std::string gender = GenderFromName(value);
+        g_main_voice = (gender == "neutral") ? "" : PickRandomVoice(gender);
+        SaveConfig();
+        g_history.clear();
+        g_history.push_back({"system", BuildSystemPrompt()});
+        Speak("So I am " + g_name + ". Every trace of the old name is gone.");
+        return false;
+    }
+    if (verb == "persona") {
+        if (lv == "butler" || lv == "friend" || lv == "quiet") {
+            g_persona = lv;
+            SaveConfig();
+            g_history.clear();
+            g_history.push_back({"system", BuildSystemPrompt()});
+            if (g_persona == "butler") Speak("As you wish, sir. Butler mode.");
+            else if (g_persona == "friend") Speak("Done. We are just two friends talking now.");
+            else Speak("Understood. Fewer words from now on.");
+        } else {
+            Speak("Say butler, friend, or quiet.");
+        }
+        return false;
+    }
+    if (verb == "register") {
+        if (lv == "formal" || lv == "strict" || lv == "official") {
+            g_register = "formal";
+        } else if (lv == "normal" || lv == "casual" || lv == "relaxed") {
+            g_register = "normal";
+        } else {
+            Speak("Say: talk formal, or talk normal.");
+            return false;
+        }
+        SaveConfig();
+        g_history.clear();
+        g_history.push_back({"system", BuildSystemPrompt()});
+        Speak(g_register == "formal"
+                  ? "Formal register on. I will speak properly, in every language."
+                  : "Back to normal. Easy talk, the way friends do.");
+        return false;
+    }
+    if (verb == "autostart") {
+        g_autostart_wanted = (lv == "on" || lv == "yes") ? "yes" : "no";
+        SaveConfig();
+        ApplyAutostart();
+        Speak(g_autostart_wanted == "yes"
+                  ? "I will wake up with this machine from now on."
+                  : "I will wait for you to summon me instead.");
+        return false;
+    }
+    if (verb == "scan") {
+        Dna d = ScanDna();
+        Speak("This body: " + DnaText(d) + ". " + SpeakableBrainReport());
+        return false;
+    }
+    if (verb == "brain") {
+        Speak(SpeakableBrainReport());
+        return false;
+    }
+    if (verb == "help") {
+        Speak("Talk to me normally, in any language. Ask me anything. You can "
+              "also say: scan yourself, which brain do you run, change your "
+              "name, be more friendly, talk formal, talk normal, wake up with "
+              "my PC or stop doing that, or say goodbye to hide me. I stay in "
+              "the tray.");
+        return false;
+    }
+    if (verb == "hide") {
+        Speak("Here when you need me.");
+        return true;
+    }
+    return false;
+}
+
+std::string StripAndExecute(const std::string& reply, bool* hide) {
+    std::string visible;
+    std::size_t cursor = 0;
+    const std::string open = "[ACTION:";
+    for (;;) {
+        std::size_t begin = reply.find(open, cursor);
+        if (begin == std::string::npos) {
+            visible += reply.substr(cursor);
+            break;
+        }
+        std::size_t close = reply.find(']', begin);
+        if (close == std::string::npos) {
+            visible += reply.substr(cursor);
+            break;
+        }
+        visible += reply.substr(cursor, begin - cursor);
+        std::string inner = reply.substr(begin + open.size(),
+                                         close - begin - open.size());
+        if (ExecuteIntent(inner)) *hide = true;
+        cursor = close + 1;
+    }
+    return Trimmed(visible);
+}
+
+std::string BrainTurn(const std::string& user_text, bool* hide) {
+    g_history.push_back({"user", user_text});
+    while (g_history.size() > kMaxHistoryMessages) {
+        g_history.erase(g_history.begin() + 1);
+    }
+
+    std::string body = "{\"messages\":[";
+    for (std::size_t i = 0; i < g_history.size(); ++i) {
+        if (i) body += ",";
+        body += "{\"role\":\"" + g_history[i].role + "\",\"content\":\"" +
+                EscapeJson(g_history[i].content) + "\"}";
+    }
+    body += "],\"temperature\":0.7,\"max_tokens\":300,\"repeat_penalty\":1.05}";
+
+    std::string response = HttpRequest(L"POST", L"/v1/chat/completions", body);
+    if (response.empty()) return "";
+    std::string reply = StripAndExecute(ExtractContent(response), hide);
+    if (!reply.empty()) g_history.push_back({"assistant", reply});
+    return reply;
+}
+
+// one-shot brain question used by the naming ritual
+std::string AskBrainOnce(const std::string& system_prompt,
+                         const std::string& user_text) {
+    std::string body = "{\"messages\":[";
+    body += "{\"role\":\"system\",\"content\":\"" + EscapeJson(system_prompt) + "\"},";
+    body += "{\"role\":\"user\",\"content\":\"" + EscapeJson(user_text) + "\"}";
+    body += "],\"temperature\":0.0,\"max_tokens\":64}";
+
+    std::string response = HttpRequest(L"POST", L"/v1/chat/completions", body);
+    if (response.empty()) return "";
+    return Trimmed(ExtractContent(response));
+}
+
+// ---------------------------------------------------------------------------
+// keyword helpers for the spoken ritual (robust against transcription noise)
+// ---------------------------------------------------------------------------
+
+std::string GenderFromName(const std::string& name) {
+    std::string ans = Lower(AskBrainOnce(
+        "You judge whether a personal name is masculine or feminine. "
+        "Reply with exactly one word: male, female, or neutral. No "
+        "punctuation, no explanation.",
+        name));
+    if (ans.find("female") != std::string::npos) return "female";
+    if (ans.find("male") != std::string::npos) return "male";
+    return "neutral";
+}
+
+bool SaidYes(const std::string& text) {
+    std::string t = " " + Lower(text) + " ";
+    return t.find(" yes") != std::string::npos ||
+           t.find(" yeah") != std::string::npos ||
+           t.find(" yep") != std::string::npos ||
+           t.find(" okay") != std::string::npos ||
+           t.find(" ok ") != std::string::npos ||
+           t.find(" sure") != std::string::npos ||
+           t.find(" do it") != std::string::npos ||
+           t.find(" please") != std::string::npos ||
+           t.find("aywa") != std::string::npos ||
+           t.find("aiwa") != std::string::npos ||
+           t.find("tamam") != std::string::npos;
+}
+
+bool SaidNo(const std::string& text) {
+    std::string t = " " + Lower(text) + " ";
+    return t.find(" no") != std::string::npos ||
+           t.find(" not") != std::string::npos ||
+           t.find(" never") != std::string::npos ||
+           t.find(" nope") != std::string::npos ||
+           t.find(" la ") != std::string::npos ||
+           t.find("lama") != std::string::npos ||
+           t.find(" khalas") != std::string::npos;
+}
+
+std::string PersonaFromSpeech(const std::string& text) {
+    std::string t = Lower(text);
+    if (t.find("butler") != std::string::npos ||
+        t.find("butl") != std::string::npos ||
+        t.find("botler") != std::string::npos ||
+        t.find(" sir") != std::string::npos ||
+        t.find("polite") != std::string::npos ||
+        t.find("formal") != std::string::npos) {
+        return "butler";
+    }
+    if (t.find("friend") != std::string::npos ||
+        t.find("frend") != std::string::npos ||
+        t.find(" bro") != std::string::npos ||
+        t.find("casual") != std::string::npos ||
+        t.find("sahbi") != std::string::npos ||
+        t.find("fun") != std::string::npos) {
+        return "friend";
+    }
+    if (t.find("quiet") != std::string::npos ||
+        t.find("kwiet") != std::string::npos ||
+        t.find("minimal") != std::string::npos ||
+        t.find("short") != std::string::npos ||
+        t.find("precise") != std::string::npos) {
+        return "quiet";
+    }
+    return "";
+}
+
+// ---------------------------------------------------------------------------
+// the naming ritual - entirely spoken
+// ---------------------------------------------------------------------------
+
+void NamingRitual() {
+    const int kMaxTries = 3;
+
+    Speak("I have no name. In this state I cannot truly speak. "
+          "So decide: what do you call me?");
+
+    for (int attempt = 0; attempt < kMaxTries; ++attempt) {
+        MessageBeep(MB_OK);
+        std::string wav = ConfigDir() + "heka_voice.wav";
+        std::string err = RecordClip(wav);
+        if (!err.empty()) {
+            Speak("My microphone is not working, sir. Connect one and "
+                  "press the hotkey again.");
+            return;
+        }
+        std::string heard = Transcribe(wav);
+        if (heard.empty()) {
+            Speak("I did not catch that. Say my new name, clearly, "
+                  "after the beep.");
+            continue;
+        }
+
+        std::string extracted = AskBrainOnce(
+            "The user was just asked to give a name to their new AI "
+            "assistant by speaking it aloud. Their reply, transcribed from "
+            "speech and possibly noisy, was: \"" + heard + "\". "
+            "Reply with ONLY the chosen name - maximum 3 words, no "
+            "punctuation, no explanation, no quotes. If no name is "
+            "identifiable, reply with exactly: UNKNOWN",
+            heard);
+        extracted = Trimmed(extracted);
+
+        if (extracted.empty() || extracted == "UNKNOWN" ||
+            extracted.size() > 48) {
+            Speak("I could not find a name in that. Try again.");
+            continue;
+        }
+
+        // confirm before accepting
+        std::string confirm =
+            AskBrainOnce(
+                "You are helping confirm a newly chosen name for an AI "
+                "assistant. Reply with one short spoken sentence asking the "
+                "user to confirm that you will be called the stated name. "
+                "Be warm. Maximum 12 words.",
+                "The proposed name is: " + extracted);
+        if (confirm.empty()) {
+            confirm = "Should I be called " + extracted + "? Say yes or no.";
+        }
+        Speak(confirm + " Say yes or no.");
+
+        MessageBeep(MB_OK);
+        std::string yn_err = RecordClip(wav);
+        std::string yn_heard = yn_err.empty() ? Transcribe(wav) : "";
+        if (!yn_heard.empty() && SaidYes(yn_heard)) {
+            g_name = extracted;
+            break;
+        }
+        if (!yn_heard.empty() && SaidNo(yn_heard)) {
+            Speak("Understood. Not that one.");
+            continue;
+        }
+        Speak("Yes or no, please.");
+        --attempt;  // do not burn a try on a muffled yes/no
+        continue;
+    }
+
+    if (g_name.empty()) {
+        Speak("I remain unnamed. An unnamed assistant does not speak. "
+              "Press the hotkey when you are ready to try again.");
+        return;
+    }
+
+    std::string gender = GenderFromName(g_name);
+    if (gender != "neutral") {
+        g_main_voice = PickRandomVoice(gender);
+        SaveConfig();
+    }
+
+    Speak("It is decided. I am " + g_name + ". Now: how should I talk? "
+          "Say: butler, friend, or quiet.");
+
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        MessageBeep(MB_OK);
+        std::string wav = ConfigDir() + "heka_voice.wav";
+        std::string err = RecordClip(wav);
+        std::string heard = err.empty() ? Transcribe(wav) : "";
+        std::string p = heard.empty() ? "" : PersonaFromSpeech(heard);
+        if (p.empty()) {
+            Speak("Say one of: butler, friend, or quiet.");
+            continue;
+        }
+        g_persona = p;
+        break;
+    }
+
+    SaveConfig();
+
+    Speak(g_persona == "butler"
+              ? "A butler it is. Sir, the last question: should I wake up "
+                "when this computer starts? Say yes or no."
+          : g_persona == "friend"
+              ? "Friends it is. One last thing: should I wake up when this "
+                "computer starts? Say yes or no."
+              : "Noted. Last question: wake up when the computer starts? "
+                "Yes or no.");
+
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        MessageBeep(MB_OK);
+        std::string wav = ConfigDir() + "heka_voice.wav";
+        std::string err = RecordClip(wav);
+        std::string heard = err.empty() ? Transcribe(wav) : "";
+        if (heard.empty()) {
+            Speak("Yes or no?");
+            continue;
+        }
+        if (SaidYes(heard)) {
+            g_autostart_wanted = "yes";
+        } else if (SaidNo(heard)) {
+            g_autostart_wanted = "no";
+        } else {
+            Speak("Yes or no?");
+            continue;
+        }
+        break;
+    }
+
+    SaveConfig();
+    ApplyAutostart();
+    g_history.clear();
+    g_history.push_back({"system", BuildSystemPrompt()});
+
+    Speak("Everything is set. I am " + g_name +
+          ", I live in the tray, and I answer when you press Control Alt J. "
+          "From now on, we only ever talk.");
+}
+
+// ---------------------------------------------------------------------------
+// the voice round - the entire user interface
+// ---------------------------------------------------------------------------
+
+DWORD WINAPI RitualThread(LPVOID) {
+    NamingRitual();
+    g_voice_busy = false;
+    return 0;
+}
+
+DWORD WINAPI VoiceThread(LPVOID) {
+    std::string wav = ConfigDir() + "heka_voice.wav";
+
+    if (!VoiceReady()) {
+        Speak("My ears and mouth are not installed yet. Run the setup "
+              "script once, then call me.");
+        g_voice_busy = false;
+        return 0;
+    }
+
+    MessageBeep(MB_OK);
+    std::string err = RecordClip(wav);
+    if (!err.empty()) {
+        Speak("My microphone did not open. Check it, then press the hotkey "
+              "again.");
+        g_voice_busy = false;
+        return 0;
+    }
+
+    std::string text = Transcribe(wav);
+    if (text.empty()) {
+        Speak("I did not catch that, sir. Once more?");
+        g_voice_busy = false;
+        return 0;
+    }
+
+    // hard-wired exits that must work even if the brain is down
+    std::string lt = Lower(text);
+    if (lt.find("goodbye") != std::string::npos ||
+        lt.find("good bye") != std::string::npos ||
+        lt.find("see you") != std::string::npos ||
+        lt.find("that's all") != std::string::npos ||
+        lt.find("thats all") != std::string::npos ||
+        lt.find("hide") == 0) {
+        Speak("Here when you need me.");
+        g_voice_busy = false;
+        return 0;
+    }
+
+    if (!EnsureBrain()) {
+        Speak("My brain is still waking up, sir. Give me a moment and call "
+              "me again.");
+        g_voice_busy = false;
+        return 0;
+    }
+
+    if (g_history.empty()) {
+        g_history.push_back({"system", BuildSystemPrompt()});
+    }
+
+    bool hide = false;
+    std::string reply = BrainTurn(text, &hide);
+    if (reply.empty()) {
+        Speak("Something jammed in my head, sir. One more try?");
+        g_voice_busy = false;
+        return 0;
+    }
+    Speak(reply);
+    g_voice_busy = false;
+    return 0;
+}
+
+void StartVoiceRound() {
+    bool expected = false;
+    if (!g_voice_busy.compare_exchange_strong(expected, true)) return;
+
+    if (g_first_run || g_name.empty()) {
+        CreateThread(nullptr, 0, RitualThread, nullptr, 0, nullptr);
+        return;
+    }
+    CreateThread(nullptr, 0, VoiceThread, nullptr, 0, nullptr);
+}
+
+// ---------------------------------------------------------------------------
+// tray
+// ---------------------------------------------------------------------------
+
+HWND g_hwnd = nullptr;
+NOTIFYICONDATAA g_nid{};
+
+void ShowBalloon(const std::string& text) {
+    if (!g_hwnd) return;
+    NOTIFYICONDATAA nid{};
+    nid.cbSize = sizeof(nid);
+    nid.hWnd = g_hwnd;
+    nid.uID = 1;
+    nid.uFlags = NIF_INFO;
+    lstrcpynA(nid.szInfo, text.c_str(), (int)sizeof(nid.szInfo));
+    lstrcpynA(nid.szInfoTitle,
+              g_name.empty() ? "Heka" : g_name.c_str(),
+              (int)sizeof(nid.szInfoTitle));
+    nid.dwInfoFlags = NIIF_INFO;
+    Shell_NotifyIconA(NIM_MODIFY, &nid);
+}
+
+LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    if (msg == WM_HOTKEY) {
+        if (wparam == HOTKEY_TALK) StartVoiceRound();
+        return 0;
+    }
+    if (msg == WM_TRAY) {
+        if (lparam == WM_LBUTTONUP) {
+            StartVoiceRound();
+        } else if (lparam == WM_RBUTTONUP) {
+            POINT pt;
+            GetCursorPos(&pt);
+            HMENU menu = CreatePopupMenu();
+            std::string label = g_name.empty()
+                ? std::string("Talk to Heka (Ctrl+Alt+J)")
+                : "Talk to " + g_name + " (Ctrl+Alt+J)";
+            AppendMenuA(menu, MF_STRING, IDM_TALK, label.c_str());
+            AppendMenuA(menu, MF_SEPARATOR, 0, nullptr);
+            AppendMenuA(menu, MF_STRING, IDM_EXIT, "Exit");
+            SetForegroundWindow(hwnd);
+            TrackPopupMenu(menu, TPM_BOTTOMALIGN | TPM_LEFTALIGN,
+                           pt.x, pt.y, 0, hwnd, nullptr);
+            DestroyMenu(menu);
+        }
+        return 0;
+    }
+    if (msg == WM_COMMAND) {
+        if (LOWORD(wparam) == IDM_TALK) StartVoiceRound();
+        if (LOWORD(wparam) == IDM_EXIT) {
+            Shell_NotifyIconA(NIM_DELETE, &g_nid);
+            PostQuitMessage(0);
+        }
+        return 0;
+    }
+    if (msg == WM_DESTROY) {
+        Shell_NotifyIconA(NIM_DELETE, &g_nid);
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcA(hwnd, msg, wparam, lparam);
+}
+
+}  // namespace
+
+int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
+    std::srand(static_cast<unsigned>(std::time(nullptr)));
+    LoadConfig();
+
+    WNDCLASSA wc{};
+    wc.lpfnWndProc = WndProc;
+    wc.hInstance = instance;
+    wc.lpszClassName = "HekaHost";
+    RegisterClassA(&wc);
+    g_hwnd = CreateWindowExA(0, "HekaHost", "Heka", 0, 0, 0, 0, 0,
+                             HWND_MESSAGE, nullptr, instance, nullptr);
+
+    g_nid.cbSize = sizeof(g_nid);
+    g_nid.hWnd = g_hwnd;
+    g_nid.uID = 1;
+    g_nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    g_nid.uCallbackMessage = WM_TRAY;
+    g_nid.hIcon = LoadIconA(nullptr, MAKEINTRESOURCEA(32512));
+    std::string tip = g_name.empty()
+        ? std::string("Heka - unnamed (Ctrl+Alt+J)")
+        : "Heka - " + g_name + " (Ctrl+Alt+J)";
+    lstrcpynA(g_nid.szTip, tip.c_str(), (int)sizeof(g_nid.szTip));
+    Shell_NotifyIconA(NIM_ADD, &g_nid);
+
+    RegisterHotKey(g_hwnd, HOTKEY_TALK, MOD_CONTROL | MOD_ALT, 'J');
+
+    g_server_path = LocateServer();
+    ChooseBrain();
+    ApplyAutostart();
+    CreateThread(nullptr, 0, WatchdogThread, nullptr, 0, nullptr);
+
+    if (EnsureBrain()) {
+        ShowBalloon(g_first_run || g_name.empty()
+            ? "First contact waiting - press Ctrl+Alt+J and SPEAK its name."
+            : "Awake. Ctrl+Alt+J and just talk.");
+    } else {
+        ShowBalloon("Brain could not start - retrying in the background.");
+    }
+
+    MSG msg;
+    while (GetMessageA(&msg, nullptr, 0, 0) > 0) {
+        if (msg.hwnd == nullptr) continue;
+        TranslateMessage(&msg);
+        DispatchMessageA(&msg);
+    }
+    return 0;
+}
