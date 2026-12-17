@@ -3,7 +3,30 @@
 All notable changes to Heka are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
-## [1.2.0] - the shift organizer
+## [1.4.0] - the Eye, engineered
+
+### Changed
+- **UI rebuilt to the design specification** (both windows, pure GDI, double-buffered, flicker-free):
+  - Geometric **Eye of Horus** core (bezier eyelids, iris/pupil, marker strokes) inside a breathing instrument housing — gold at rest, turquoise while listening, a traveling arc on the ring, three thinking dots, three sound bars while speaking (deterministic patterns, no fake volume).
+  - Exact layouts: installer 440x700 (path panel with in-panel BROWSE, 12-row checklist panel, right-aligned percentage, 7 px progress track, status + detail lines, three bottom buttons), main window 380x560 (title, "YOUR LOCAL INTELLIGENCE", status dot + text group, TALK button, divider + "100% LOCAL • PRIVATE • OFFLINE" with drawn dots).
+  - Buttons: real hover/pressed states via mouse tracking, rounded 6-9 px, per-state colors; the installer's primary button reads INSTALL / LAUNCH HEKA / TRY AGAIN and disables while running; TALK shows LISTENING / THINKING / SPEAKING with a drawn microphone icon (capsule, U-arc, stand, base — no emoji).
+  - Full palette adoption (success green, error red, panel raised/hover, borders), Segoe UI only, negative font heights, reused GDI objects, animation paused when minimized.
+  - Installer checklist is now 12 **real** operations (folder, body, ears, wake-word ear, deep listener, voice engine, English + Arabic voices, brain runner, RAM-chosen mind, shortcuts, final verification) — every step verified on disk before "done", progress only ever reflects completed work.
+
+## [1.3.0] - the door, the wake word, the first breath
+
+### Added
+- **The installer (`heka-setup.exe`, the door)** — a dark-gold desktop installer in the engine's own style: animated core, step checklist (body, ears, wake-word ear, deep listener, mouth, English + Arabic voices, brain runner, RAM-chosen mind, shortcuts), a live per-file progress bar, and honest failure messages with TRY AGAIN. One press installs everything Heka needs into `%LOCALAPPDATA%\Heka` and creates desktop + start-menu shortcuts; when it finishes the button becomes LAUNCH HEKA. Every download URL is verified live before shipping; after the installer runs once, **Heka never needs the internet again**. Shipped as `Heka-Windows.zip` (installer + engine in one download).
+- **The wake word (no button needed)** — an always-listening ear hears Heka's name and starts the conversation by itself. It breathes in short 2.6 s sweeps, uses the tiny whisper model when present (light on the CPU), listens for the name in its common spellings, and **rests while Heka is talking or busy so it can never hear its own voice**. The window's TALK button (and the tray) remain only as the backup door.
+- **First-run ritual auto-starts** — on the very first launch the naming ritual begins by itself: name, tone, voice, autostart consent — all spoken, zero clicks. The window footer and the tray balloon now point at the wake word, not the button.
+
+### Fixed
+- Removed the last "press Control Alt J" relic from the naming ritual's closing words.
+- `gdi32` linked explicitly for the animated window (MinGW + MSVC).
+
+[1.4.0]: https://github.com/maximusartai-cloud/Heka/releases/tag/v1.4.0
+[1.3.0]: https://github.com/maximusartai-cloud/Heka/releases/tag/v1.3.0
+[1.2.0]: https://github.com/maximusartai-cloud/Heka/releases/tag/v1.2.0
 
 ### Added
 - **Voice notes** — "note this" saves a timestamped note; "read my notes" speaks them back (`heka_notes.txt`).
@@ -34,7 +57,6 @@ This project follows [Semantic Versioning](https://semver.org/).
 - The engine now compiles cleanly with MinGW (missing `wininet.h` declaration declared locally, `GenderFromName`/`ShowBalloon` forward-declared) and links into a working `heka.exe`.
 - Speech is serialized behind a mutex and reminders use their own wav file, so a due reminder can no longer collide with a reply being spoken.
 
-[1.2.0]: https://github.com/maximusartai-cloud/Heka/releases/tag/v1.2.0
 [1.1.0]: https://github.com/maximusartai-cloud/Heka/releases/tag/v1.1.0
 
 ## [1.1.0] - every tongue

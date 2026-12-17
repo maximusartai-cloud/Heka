@@ -26,13 +26,24 @@ jobs:
         run: |
           $exe = "build\Release\heka.exe"
           if (-not (Test-Path $exe)) { throw "heka.exe was not built" }
+          $setup = "build\Release\heka-setup.exe"
+          if (-not (Test-Path $setup)) { throw "heka-setup.exe was not built" }
           $p = Start-Process $exe -PassThru
           Start-Sleep -Seconds 5
           if ($p.HasExited) { throw "heka.exe exited immediately" }
           Stop-Process -Id $p.Id -Force
 
-      - name: Attach exe to release
+      - name: Package installer bundle
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          Compress-Archive -Path build/Release/heka.exe, build/Release/heka-setup.exe `
+            -DestinationPath build/Release/Heka-Windows.zip -Force
+
+      - name: Attach build to release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: build/Release/heka.exe
+          files: |
+            build/Release/Heka-Windows.zip
+            build/Release/heka-setup.exe
