@@ -818,6 +818,18 @@ std::string BuildSystemPrompt() {
            "out today\n"
            "[ACTION:briefing] - they asked for the daily briefing: give me "
            "the day / how is today / brief me\n"
+           "Waste tracking (kitchens, pharmacies, workshops - physical "
+           "quantities only, never money values):\n"
+           "[ACTION:waste_record:item|quantity|unit|reason] - they reported "
+           "wasted/spoiled/thrown ingredients or food; convert spoken "
+           "numbers to digits; unit is kg, g, liter, ml, or piece\n"
+           "[ACTION:waste_today] - they asked what was wasted today\n"
+           "[ACTION:waste_item_period:item|today or week or month] - how "
+           "much of one item was wasted in a period\n"
+           "[ACTION:waste_top_reason] - they asked the most common waste "
+           "reason\n"
+           "[ACTION:waste_report:today or week or month] - they asked for a "
+           "waste summary\n"
            "Never write a tag in normal conversation. If the request is just "
            "talk, answer normally with no tag.\n"
            "\n"
@@ -946,6 +958,12 @@ std::string ClockStamp() {
 void AppendLine(const std::string& path, const std::string& line) {
     std::ofstream out(path, std::ios::binary | std::ios::app);
     out << line << "\n";
+}
+
+bool AppendVerified(const std::string& path, const std::string& line) {
+    std::ofstream out(path, std::ios::binary | std::ios::app);
+    out << line << "\n";
+    return out.good();
 }
 
 std::string NotesPath() { return ConfigDir() + "heka_notes.txt"; }
@@ -1128,6 +1146,109 @@ std::string DayBriefing() {
     return s;
 }
 
+// ---------------------------------------------------------------------------
+// waste & loss tracking (Feature 001): spoken, confirmed, CSV, read-only on
+// the board. Physical quantities only - never money, never stock deductions.
+// ---------------------------------------------------------------------------
+
+std::string WastePath() { return ConfigDir() + "waste_log.csv"; }
+
+std::string WasteStamp() {
+    std::time_t t = std::time(nullptr);
+    std::tm local{};
+    localtime_s(&local, &t);
+    char buf[32];
+    std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%S", &local);
+    return buf;
+}
+
+std::string ShiftFromClock() {
+    std::time_t t = std::time(nullptr);
+    std::tm local{};
+    localtime_s(&local, &t);
+    if (local.tm_hour < 12) return "morning";
+    if (local.tm_hour < 19) return "evening";
+    return "night";
+}
+
+std::string NumText(double v) {
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%.10g", v);
+    return buf;
+}
+
+struct WasteEntry {
+    std::string ts;
+    std::string item;
+    double qty = 0;
+    std::string unit;
+    std::string reason;
+    std::string shift;
+};
+
+std::time_t WasteDate(const std::string& ts) {
+    int y = 0;
+    int m = 0;
+    int d = 0;
+    if (std::sscanf(ts.c_str(), "%d-%d-%d", &y, &m, &d) != 3) return 0;
+    std::tm t{};
+    t.tm_year = y - 1900;
+    t.tm_mon = m - 1;
+    t.tm_mday = d;
+    return std::mktime(&t);
+}
+
+std::vector<WasteEntry> ReadWaste() {
+    std::vector<WasteEntry> entries;
+    for (const std::string& line : FileLines(WastePath())) {
+        std::size_t c1 = line.find(',');
+        if (c1 == std::string::npos) continue;
+        std::size_t c2 = line.find(',', c1 + 1);
+        if (c2 == std::string::npos) continue;
+        std::size_t c3 = line.find(',', c2 + 1);
+        if (c3 == std::string::npos) continue;
+        std::size_t c5 = line.rfind(',');
+        if (c5 == std::string::npos || c5 <= c3) continue;
+        WasteEntry e;
+        e.ts = line.substr(0, c1);
+        e.item = line.substr(c1 + 1, c2 - c1 - 1);
+        try {
+            e.qty = std::stod(line.substr(c2 + 1, c3 - c2 - 1));
+        } catch (...) {
+            continue;
+        }
+        e.unit = line.substr(c3 + 1, c5 - c3 - 1);
+        std::size_t c4 = line.find(',', c3 + 1);
+        e.reason = (c4 == std::string::npos || c4 >= c5)
+                       ? line.substr(c3 + 1, c5 - c3 - 1)
+                       : line.substr(c4 + 1, c5 - c4 - 1);
+        e.shift = line.substr(c5 + 1);
+        if (e.item.empty() || e.qty <= 0) continue;
+        entries.push_back(e);
+    }
+    return entries;
+}
+
+std::vector<WasteEntry> WasteInPeriod(const std::vector<WasteEntry>& all,
+                                      const std::string& period) {
+    if (period == "all") return all;
+    std::time_t now = std::time(nullptr);
+    std::time_t cutoff = 0;
+    if (period == "week") cutoff = now - 6 * 86400;
+    else if (period == "month") cutoff = now - 29 * 86400;
+    else cutoff = now - 86400;  // today: from yesterday midnight-ish
+    std::vector<WasteEntry> out;
+    for (const WasteEntry& e : all) {
+        std::time_t d = WasteDate(e.ts);
+        if (period == "today") {
+            if (e.ts.rfind(TodayStamp(), 0) == 0) out.push_back(e);
+        } else if (d >= cutoff) {
+            out.push_back(e);
+        }
+    }
+    return out;
+}
+
 // checks due reminders every few seconds and speaks them out loud
 // ---------------------------------------------------------------------------
 // automatic daily backup: every data file copied to backup\<date>\ at boot.
@@ -1152,6 +1273,7 @@ void DailyBackup() {
     BackupOne(dir, "heka_notes.txt");
     BackupOne(dir, "heka_tasks.txt");
     BackupOne(dir, "heka_reminders.txt");
+    BackupOne(dir, "waste_log.csv");
     WIN32_FIND_DATAA fd;
     HANDLE h = FindFirstFileA((ConfigDir() + "handover_*.txt").c_str(), &fd);
     if (h != INVALID_HANDLE_VALUE) {
@@ -1368,6 +1490,53 @@ std::string BoardPage(const std::string& who) {
         }
         if (count == 0 && !items.empty())
             page += "<div class=\"card muted\">Shelves are healthy.</div>";
+    }
+
+    page += "<h2>Waste</h2>";
+    {
+        std::vector<WasteEntry> entries = ReadWaste();
+        if (entries.empty()) {
+            page += "<div class=\"card muted\">No waste recorded.</div>";
+        } else {
+            std::vector<std::string> periods = {"today", "week"};
+            for (const std::string& p : periods) {
+                std::vector<WasteEntry> in = WasteInPeriod(entries, p);
+                std::vector<std::string> units;
+                std::vector<double> sums;
+                for (const WasteEntry& e : in) {
+                    bool found = false;
+                    for (std::size_t i = 0; i < units.size(); ++i) {
+                        if (units[i] == e.unit) {
+                            sums[i] += e.qty;
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found) {
+                        units.push_back(e.unit);
+                        sums.push_back(e.qty);
+                    }
+                }
+                std::string spoken;
+                for (std::size_t i = 0; i < units.size() && i < 3; ++i) {
+                    spoken += NumText(sums[i]) + " " + units[i];
+                    if (i + 1 < units.size() && i < 2) spoken += " + ";
+                }
+                page += "<div class=\"card\"><b>" + HtmlEscape(p) +
+                        ":</b> " + (spoken.empty() ? "0" : spoken) + "</div>";
+            }
+            page += "<div class=\"muted\" style=\"margin:4px 0\">Recent records</div>";
+            std::size_t start =
+                entries.size() > 5 ? entries.size() - 5 : 0;
+            for (std::size_t i = entries.size(); i > start; --i) {
+                const WasteEntry& e = entries[i - 1];
+                page += "<div class=\"card\">" + HtmlEscape(e.item) +
+                        " &mdash; <b>" + NumText(e.qty) + " " +
+                        HtmlEscape(e.unit) + "</b> &middot; " +
+                        HtmlEscape(e.reason) + " &middot; " +
+                        HtmlEscape(e.shift) + "</div>";
+            }
+        }
     }
 
     page += "<div class=\"muted\" style=\"margin-top:24px\">Heka runs on this machine only. "
@@ -1822,6 +1991,193 @@ bool ExecuteIntent(const std::string& tag_inner) {
         Speak(DayBriefing());
         return false;
     }
+    if (verb == "waste_record") {
+        std::string parts[6];
+        int count = 0;
+        std::size_t start = 0;
+        for (;;) {
+            std::size_t bar = value.find('|', start);
+            parts[count++] = (bar == std::string::npos)
+                                 ? value.substr(start)
+                                 : value.substr(start, bar - start);
+            if (bar == std::string::npos || count >= 6) break;
+            start = bar + 1;
+        }
+        if (count < 4) {
+            Speak("Say waste, the item, how much, and why.");
+            return false;
+        }
+        std::string item = SanitizeLine(parts[0]);
+        std::string unit = Lower(SanitizeLine(parts[2]));
+        std::string reason = SanitizeLine(parts[3]);
+        double qty = 0;
+        try {
+            qty = std::stod(parts[1]);
+        } catch (...) {
+            qty = 0;
+        }
+        if (item.empty() || qty <= 0 || reason.empty()) {
+            Speak("Say waste, the item, how much, and why.");
+            return false;
+        }
+        if (unit != "kg" && unit != "g" && unit != "liter" &&
+            unit != "ml" && unit != "piece") {
+            Speak("In what unit? Say kilos, grams, liters, milliliters, or "
+                  "pieces.");
+            return false;
+        }
+        std::string shift = (count >= 5 && !parts[4].empty())
+                                ? SanitizeLine(parts[4])
+                                : ShiftFromClock();
+        int verdict = ConfirmByVoice(NumText(qty) + " " + unit + " of " +
+                                     item + " wasted because of " + reason);
+        if (verdict == 0) {
+            Speak("Nothing recorded.");
+            return false;
+        }
+        if (verdict == -1) {
+            Speak("I did not hear a clear yes, so nothing was recorded. "
+                  "Say it again please.");
+            return false;
+        }
+        bool saved = AppendVerified(
+            WastePath(), WasteStamp() + "," + item + "," + NumText(qty) +
+                             "," + unit + "," + reason + "," + shift);
+        Speak(saved ? "Waste recorded."
+                    : "I could not write the record - nothing was saved.");
+        return false;
+    }
+    if (verb == "waste_today") {
+        std::vector<WasteEntry> today =
+            WasteInPeriod(ReadWaste(), "today");
+        if (today.empty()) {
+            Speak("Nothing recorded as wasted today.");
+            return false;
+        }
+        std::string spoken;
+        for (std::size_t i = 0; i < today.size() && i < 5; ++i) {
+            spoken += NumText(today[i].qty) + " " + today[i].unit + " of " +
+                      today[i].item + ". ";
+        }
+        Speak("Today's waste: " + spoken);
+        return false;
+    }
+    if (verb == "waste_item_period") {
+        std::size_t bar = value.find('|');
+        std::string item = Lower(SanitizeLine(
+            bar == std::string::npos ? value : value.substr(0, bar)));
+        std::string period =
+            bar == std::string::npos ? "week" : Lower(value.substr(bar + 1));
+        if (period != "today" && period != "week" && period != "month" &&
+            period != "all") {
+            period = "week";
+        }
+        std::vector<WasteEntry> in = WasteInPeriod(ReadWaste(), period);
+        std::vector<std::string> units;
+        std::vector<double> sums;
+        for (const WasteEntry& e : in) {
+            if (Lower(e.item).find(item) == std::string::npos &&
+                item.find(Lower(e.item)) == std::string::npos) {
+                continue;
+            }
+            bool found = false;
+            for (std::size_t i = 0; i < units.size(); ++i) {
+                if (units[i] == e.unit) {
+                    sums[i] += e.qty;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                units.push_back(e.unit);
+                sums.push_back(e.qty);
+            }
+        }
+        if (units.empty()) {
+            Speak("No recorded waste of " + SanitizeLine(
+                bar == std::string::npos ? value : value.substr(0, bar)) +
+                  " in that period.");
+            return false;
+        }
+        std::string spoken;
+        for (std::size_t i = 0; i < units.size() && i < 3; ++i) {
+            spoken += NumText(sums[i]) + " " + units[i];
+            if (i + 2 < units.size()) spoken += ", ";
+            else if (i + 2 == units.size()) spoken += " and ";
+        }
+        Speak("Recorded waste of " + SanitizeLine(
+            bar == std::string::npos ? value : value.substr(0, bar)) +
+              ": " + spoken + ".");
+        return false;
+    }
+    if (verb == "waste_top_reason") {
+        std::vector<WasteEntry> in = WasteInPeriod(ReadWaste(), "all");
+        if (in.empty()) {
+            Speak("No waste recorded yet.");
+            return false;
+        }
+        std::vector<std::string> reasons;
+        std::vector<int> counts;
+        for (const WasteEntry& e : in) {
+            bool found = false;
+            for (std::size_t i = 0; i < reasons.size(); ++i) {
+                if (Lower(reasons[i]) == Lower(e.reason)) {
+                    ++counts[i];
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                reasons.push_back(e.reason);
+                counts.push_back(1);
+            }
+        }
+        std::size_t best = 0;
+        for (std::size_t i = 1; i < reasons.size(); ++i) {
+            if (counts[i] > counts[best]) best = i;
+        }
+        Speak("The most common recorded reason for waste is " +
+              reasons[best] + ", with " + std::to_string(counts[best]) +
+              " records.");
+        return false;
+    }
+    if (verb == "waste_report") {
+        std::string period = Lower(SanitizeLine(value));
+        if (period != "today" && period != "week" && period != "month" &&
+            period != "all") {
+            period = "week";
+        }
+        std::vector<WasteEntry> in = WasteInPeriod(ReadWaste(), period);
+        if (in.empty()) {
+            Speak("No waste recorded in that period.");
+            return false;
+        }
+        std::vector<std::string> labels;
+        std::vector<double> sums;
+        for (const WasteEntry& e : in) {
+            std::string label = Lower(e.item) + " " + e.unit;
+            bool found = false;
+            for (std::size_t i = 0; i < labels.size(); ++i) {
+                if (labels[i] == label) {
+                    sums[i] += e.qty;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                labels.push_back(label);
+                sums.push_back(e.qty);
+            }
+        }
+        std::string spoken;
+        for (std::size_t i = 0; i < labels.size() && i < 5; ++i) {
+            spoken += NumText(sums[i]) + " of " + labels[i];
+            spoken += (i + 1 < labels.size() && i < 4) ? ", " : ". ";
+        }
+        Speak("Waste report for this " + period + ": " +
+              std::to_string(in.size()) + " records. " + spoken);
+        return false;
+    }
     if (verb == "help") {
         Speak("Talk to me normally, in any language. Ask me anything. You can "
               "also say: scan yourself, which brain do you run, change your "
@@ -1833,8 +2189,9 @@ bool ExecuteIntent(const std::string& tag_inner) {
               "ask if something is available, what is running low, or say "
               "make the order list. For money, say: we sold something for "
               "this much, we spent this much on something, or how much "
-              "today. Say give me the day for your briefing. I stay in the "
-              "tray.");
+              "today. Say give me the day for your briefing. And you can "
+              "report waste: say record waste, the item, how much, and why. "
+              "I stay in the tray.");
         return false;
     }
     if (verb == "hide") {

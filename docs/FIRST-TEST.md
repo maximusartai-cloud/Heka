@@ -83,6 +83,20 @@ anything during the test.
 | G4 | Say "give me the day" | one spoken briefing: tasks, money, low stock, reminders, handover |
 | G5 | Restart Heka, look in the `backup\<today>\` folder | copies of notes, tasks, reminders, money CSV, stock, config are there |
 
+## H. Waste tracking (Feature 001 — kitchen pack)
+
+| # | Do | Expect |
+|---|---|---|
+| H1 | Say "record waste: two kilos of chicken because it spoiled" | read-back "2 kg of chicken wasted because of spoiled? Say yes..." → say yes → "Waste recorded." |
+| H2 | Open `waste_log.csv` | chicken entry exists exactly once, with timestamp, unit, reason, shift |
+| H3 | Say "record waste: one and a half kilos of tomatoes, spoiled" → YES | second entry appears |
+| H4 | Say "what did we waste today?" | speaks both entries |
+| H5 | Say "how much chicken did we waste this week?" | speaks 2 kg |
+| H6 | Say "give me the waste report for this week" | totals per item + record count |
+| H7 | Start a waste entry and say **NO** at the confirmation | "Nothing recorded." — nothing appended to the CSV |
+| H8 | Open the board on the phone | Waste section shows today/week totals + the recent records, matching the CSV |
+| H9 | Restart Heka | records still there; `backup\<date>\` now contains `waste_log.csv` |
+
 ## Report back
 
 For anything that failed: the exact words you said, what happened instead,
