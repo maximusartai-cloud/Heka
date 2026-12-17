@@ -735,6 +735,9 @@ std::string PersonaPrompt() {
     return base;
 }
 
+struct StockItem;
+std::vector<StockItem> ReadStock();
+
 std::string RegisterPrompt() {
     if (g_register == "formal") {
         return "Register: FORMAL. Use the strict, standard form of whatever "
@@ -791,6 +794,22 @@ std::string BuildSystemPrompt() {
            "handover notes are your work tools. They are for staff work "
            "only - never ask for or store patient information, diagnoses, "
            "medications, or anything medical about a person.\n"
+           + (ReadStock().empty()
+                  ? std::string()
+                  : std::string(
+                        "This machine has a stock list (stock.csv), so you "
+                        "are also its inventory keeper:\n"
+                        "[ACTION:stock:the item name] - they asked if an "
+                        "item is available or how many are left\n"
+                        "[ACTION:stock:low] - they asked what is running "
+                        "low\n"
+                        "[ACTION:stock:order] - they asked you to prepare "
+                        "the supplier order list of everything running low. "
+                        "NEVER send, order, or contact anyone yourself - "
+                        "preparing the list is as far as you go; a human "
+                        "approves and sends it. The stock list holds "
+                        "products and quantities only, never patient "
+                        "information.\n")) +
            "Never write a tag in normal conversation. If the request is just "
            "talk, answer normally with no tag.\n"
            "\n"
@@ -923,9 +942,6 @@ void AppendLine(const std::string& path, const std::string& line) {
 std::string NotesPath() { return ConfigDir() + "heka_notes.txt"; }
 std::string TasksPath() { return ConfigDir() + "heka_tasks.txt"; }
 std::string RemindersPath() { return ConfigDir() + "heka_reminders.txt"; }
-std::string HandoverPath() {
-    return ConfigDir() + "handover_" + TodayStamp() + ".txt";
-}
 
 std::vector<std::string> FileLines(const std::string& path) {
     std::vector<std::string> lines;
@@ -935,6 +951,48 @@ std::vector<std::string> FileLines(const std::string& path) {
         if (!line.empty()) lines.push_back(line);
     }
     return lines;
+}
+
+std::string HandoverPath() {
+    return ConfigDir() + "handover_" + TodayStamp() + ".txt";
+}
+
+// ---------------------------------------------------------------------------
+// inventory pack: if a stock.csv exists next to the exe, Heka keeps stock.
+// lines: name,quantity[,minimum]  e.g.  Paracetamol 500mg,12,5
+// ---------------------------------------------------------------------------
+
+struct StockItem {
+    std::string name;
+    int qty = 0;
+    int min_qty = 5;
+};
+
+std::string StockPath() { return ConfigDir() + "stock.csv"; }
+
+std::vector<StockItem> ReadStock() {
+    std::vector<StockItem> items;
+    for (const std::string& line : FileLines(StockPath())) {
+        std::size_t c1 = line.find(',');
+        if (c1 == std::string::npos) continue;
+        StockItem item;
+        item.name = Trimmed(line.substr(0, c1));
+        std::string rest = line.substr(c1 + 1);
+        std::size_t c2 = rest.find(',');
+        try {
+            item.qty = std::stoi(Trimmed(c2 == std::string::npos
+                                             ? rest
+                                             : rest.substr(0, c2)));
+            if (c2 != std::string::npos) {
+                item.min_qty = std::stoi(Trimmed(rest.substr(c2 + 1)));
+            }
+        } catch (...) {
+            continue;
+        }
+        if (!item.name.empty() && item.min_qty < 1) item.min_qty = 1;
+        if (!item.name.empty()) items.push_back(item);
+    }
+    return items;
 }
 
 // checks due reminders every few seconds and speaks them out loud
@@ -1218,6 +1276,62 @@ bool ExecuteIntent(const std::string& tag_inner) {
         Speak("In the handover.");
         return false;
     }
+    if (verb == "stock") {
+        std::vector<StockItem> items = ReadStock();
+        if (items.empty()) {
+            Speak("There is no stock list on this machine. Put a stock.csv "
+                  "next to me and I will keep the shelves.");
+            return false;
+        }
+        if (lv == "low" || lv == "order") {
+            std::string spoken;
+            std::string order;
+            int count = 0;
+            for (const StockItem& item : items) {
+                if (item.qty > item.min_qty) continue;
+                ++count;
+                spoken += item.name + ", " + std::to_string(item.qty) +
+                          " left. ";
+                order += item.name + "," + std::to_string(item.min_qty) + "\n";
+            }
+            if (count == 0) {
+                Speak("Nothing is running low. The shelves are healthy.");
+                return false;
+            }
+            if (lv == "order") {
+                std::string path =
+                    ConfigDir() + "order_" + TodayStamp() + ".txt";
+                WriteFileText(path, order);
+                Speak("Order list ready, " + std::to_string(count) +
+                      " items. I will not send anything - a human approves "
+                      "and sends it. " + spoken);
+                return false;
+            }
+            Speak("Running low: " + spoken);
+            return false;
+        }
+        std::string q = Lower(SanitizeLine(value));
+        if (q.empty()) {
+            Speak("Which item should I check?");
+            return false;
+        }
+        for (const StockItem& item : items) {
+            std::string name = Lower(item.name);
+            if (name.find(q) == std::string::npos &&
+                q.find(name) == std::string::npos) {
+                continue;
+            }
+            if (item.qty > 0) {
+                Speak(item.name + ": " + std::to_string(item.qty) +
+                      " in stock.");
+            } else {
+                Speak(item.name + " is finished. Nothing on the shelf.");
+            }
+            return false;
+        }
+        Speak("I do not have " + SanitizeLine(value) + " in the stock list.");
+        return false;
+    }
     if (verb == "help") {
         Speak("Talk to me normally, in any language. Ask me anything. You can "
               "also say: scan yourself, which brain do you run, change your "
@@ -1225,7 +1339,9 @@ bool ExecuteIntent(const std::string& tag_inner) {
               "my PC or stop doing that, or say goodbye to hide me. For work, "
               "say: take a note, read my notes, add a task, read my tasks, "
               "task two is done, remind me in ten minutes to something, or "
-              "add to the handover. I stay in the tray.");
+              "add to the handover. If a stock list is here, you can also "
+              "ask if something is available, what is running low, or say "
+              "make the order list. I stay in the tray.");
         return false;
     }
     if (verb == "hide") {

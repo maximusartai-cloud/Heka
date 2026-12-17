@@ -13,6 +13,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - **Work help** — the spoken help now lists the organizer.
 - **CI build** — GitHub Actions builds `heka.exe` on Windows on every push, smoke-tests it, and attaches it to tagged releases; the installer's ready-made-program path now has something real behind it.
 - Patient-data wall: the brain is instructed never to store patient information, diagnoses or medications; documented in `docs/WORK.md`.
+- **Inventory pack (first work pack)** — drop `stock.csv` (name,quantity,minimum) next to the exe and Heka becomes the stock keeper: "is X available?", "what is running low?", "make the order list" writes `order_YYYY-MM-DD.txt` and speaks it. Heka never sends orders or contacts suppliers by itself — a human approves and sends. Documented in `docs/PACKS.md`.
 
 ### Fixed
 - The engine now compiles cleanly with MinGW (missing `wininet.h` declaration declared locally, `GenderFromName`/`ShowBalloon` forward-declared) and links into a working `heka.exe`.
