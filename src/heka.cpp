@@ -986,8 +986,7 @@ std::string StripAndExecute(const std::string& reply, bool* hide) {
         }
         std::size_t close = reply.find(']', begin);
         if (close == std::string::npos) {
-            visible += reply.substr(cursor);
-            break;
+            break;  // unterminated tag: drop it instead of speaking it aloud
         }
         visible += reply.substr(cursor, begin - cursor);
         std::string inner = reply.substr(begin + open.size(),
