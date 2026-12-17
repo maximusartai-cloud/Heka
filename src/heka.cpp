@@ -45,6 +45,7 @@
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "winmm.lib")
 #pragma comment(lib, "urlmon.lib")
+#pragma comment(lib, "ws2_32.lib")
 
 namespace {
 
@@ -995,6 +996,29 @@ std::vector<StockItem> ReadStock() {
     return items;
 }
 
+// marks the Nth open task (1-based) as done; shared by voice and the board
+bool MarkTaskDone(int target) {
+    if (target < 1) return false;
+    std::vector<std::string> lines = FileLines(TasksPath());
+    int seen = 0;
+    bool hit = false;
+    std::string out;
+    for (const std::string& line : lines) {
+        if (!hit && line.rfind("0|", 0) == 0) {
+            ++seen;
+            if (seen == target) {
+                out += "1|" + line.substr(2) + "\n";
+                hit = true;
+                continue;
+            }
+        }
+        out += line + "\n";
+    }
+    if (!hit) return false;
+    WriteFileText(TasksPath(), out);
+    return true;
+}
+
 // checks due reminders every few seconds and speaks them out loud
 DWORD WINAPI ReminderThread(LPVOID) {
     for (;;) {
@@ -1024,6 +1048,185 @@ DWORD WINAPI ReminderThread(LPVOID) {
         }
         if (changed) WriteFileText(RemindersPath(), keep);
     }
+}
+
+// ---------------------------------------------------------------------------
+// the LAN board: every phone on the shop's own Wi-Fi is a window onto the
+// work. Read-only plus ticking a task done — the voice stays the only door
+// for adding things. Answers only on the local network; nothing leaves it.
+// ---------------------------------------------------------------------------
+
+std::string HtmlEscape(const std::string& s) {
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (char c : s) {
+        switch (c) {
+            case '&':  out += "&amp;";  break;
+            case '<':  out += "&lt;";   break;
+            case '>':  out += "&gt;";   break;
+            case '"':  out += "&quot;"; break;
+            case '\'': out += "&#39;";  break;
+            default:   out += c;
+        }
+    }
+    return out;
+}
+
+std::string BoardPage() {
+    std::string page;
+    page += "<!DOCTYPE html><html><head><meta charset=\"utf-8\">";
+    page += "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">";
+    page += "<title>Heka</title><style>";
+    page += "body{background:#080B12;color:#E9EDF5;font-family:Segoe UI,sans-serif;margin:0;padding:16px;max-width:640px;margin-inline:auto}";
+    page += "h1{color:#D6AD55;font-size:22px;margin:8px 0 2px}h2{color:#36D6CB;font-size:15px;margin:18px 0 6px;letter-spacing:1px;text-transform:uppercase}";
+    page += ".card{background:#101722;border:1px solid #1d2a3d;border-radius:10px;padding:10px 12px;margin:6px 0}";
+    page += ".muted{color:#8491A3;font-size:13px}a{color:#D6AD55;text-decoration:none}";
+    page += ".done{opacity:.45;text-decoration:line-through}";
+    page += "</style></head><body>";
+    page += "<h1>Heka</h1><div class=\"muted\">" + HtmlEscape(TodayStamp()) +
+            " &middot; the board of the work</div>";
+
+    page += "<h2>Open tasks</h2>";
+    int n = 0;
+    for (const std::string& line : FileLines(TasksPath())) {
+        if (line.rfind("0|", 0) != 0) continue;
+        ++n;
+        page += "<div class=\"card\">" + std::to_string(n) + ". " +
+                HtmlEscape(line.substr(2)) +
+                " &nbsp;<a href=\"/done?" + std::to_string(n) +
+                "\">done</a></div>";
+    }
+    if (n == 0) page += "<div class=\"card muted\">Nothing open.</div>";
+
+    page += "<h2>Reminders</h2>";
+    {
+        std::time_t now = std::time(nullptr);
+        int count = 0;
+        for (const std::string& line : FileLines(RemindersPath())) {
+            std::size_t bar = line.find('|');
+            if (bar == std::string::npos) continue;
+            long long due = -1;
+            try {
+                due = std::stoll(line.substr(0, bar));
+            } catch (...) {
+                continue;
+            }
+            if (due <= static_cast<long long>(now)) continue;
+            std::tm local{};
+            std::time_t t = static_cast<std::time_t>(due);
+            localtime_s(&local, &t);
+            char when[24];
+            std::strftime(when, sizeof(when), "%H:%M", &local);
+            ++count;
+            page += "<div class=\"card\"><b>" + std::string(when) +
+                    "</b> &mdash; " + HtmlEscape(line.substr(bar + 1)) +
+                    "</div>";
+        }
+        if (count == 0)
+            page += "<div class=\"card muted\">Nothing coming up.</div>";
+    }
+
+    page += "<h2>Today's handover</h2>";
+    {
+        std::vector<std::string> lines = FileLines(HandoverPath());
+        if (lines.empty())
+            page += "<div class=\"card muted\">Empty.</div>";
+        for (const std::string& line : lines)
+            page += "<div class=\"card\">" + HtmlEscape(line) + "</div>";
+    }
+
+    page += "<h2>Last notes</h2>";
+    {
+        std::vector<std::string> lines = FileLines(NotesPath());
+        if (lines.empty()) page += "<div class=\"card muted\">None.</div>";
+        std::size_t start = lines.size() > 15 ? lines.size() - 15 : 0;
+        for (std::size_t i = start; i < lines.size(); ++i)
+            page += "<div class=\"card\">" + HtmlEscape(lines[i]) + "</div>";
+    }
+
+    page += "<h2>Running low</h2>";
+    {
+        std::vector<StockItem> items = ReadStock();
+        if (items.empty())
+            page += "<div class=\"card muted\">No stock list on this machine.</div>";
+        int count = 0;
+        for (const StockItem& item : items) {
+            if (item.qty > item.min_qty) continue;
+            ++count;
+            page += "<div class=\"card\">" + HtmlEscape(item.name) +
+                    " &mdash; <b>" + std::to_string(item.qty) +
+                    "</b> left (min " + std::to_string(item.min_qty) +
+                    ")</div>";
+        }
+        if (count == 0 && !items.empty())
+            page += "<div class=\"card muted\">Shelves are healthy.</div>";
+    }
+
+    page += "<div class=\"muted\" style=\"margin-top:24px\">Heka runs on this machine only. "
+            "This page answers on the local network and nothing leaves the building.</div>";
+    page += "</body></html>";
+    return page;
+}
+
+void ServeBoard() {
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return;
+    SOCKET listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (listener == INVALID_SOCKET) return;
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(8318);
+    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    if (bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) !=
+            0 ||
+        listen(listener, 4) != 0) {
+        closesocket(listener);
+        return;
+    }
+    for (;;) {
+        SOCKET client = accept(listener, nullptr, nullptr);
+        if (client == INVALID_SOCKET) {
+            Sleep(500);
+            continue;
+        }
+        char req[2048] = {0};
+        recv(client, req, sizeof(req) - 1, 0);
+        std::string request(req);
+        std::string response;
+        std::size_t sp1 = request.find(' ');
+        std::size_t sp2 =
+            sp1 == std::string::npos ? std::string::npos
+                                     : request.find(' ', sp1 + 1);
+        std::string path =
+            (sp1 == std::string::npos || sp2 == std::string::npos)
+                ? "/"
+                : request.substr(sp1 + 1, sp2 - sp1 - 1);
+        if (path.rfind("/done?", 0) == 0) {
+            int target = 0;
+            try {
+                target = std::stoi(path.substr(6));
+            } catch (...) {
+                target = 0;
+            }
+            MarkTaskDone(target);
+            response = "HTTP/1.0 303 See Other\r\nLocation: /\r\n"
+                       "Connection: close\r\n\r\n";
+        } else if (path == "/") {
+            response = "HTTP/1.0 200 OK\r\nContent-Type: text/html; "
+                       "charset=utf-8\r\nConnection: close\r\n\r\n" +
+                       BoardPage();
+        } else {
+            response = "HTTP/1.0 404 Not Found\r\nContent-Type: "
+                       "text/plain\r\nConnection: close\r\n\r\nnot found";
+        }
+        send(client, response.data(), static_cast<int>(response.size()), 0);
+        closesocket(client);
+    }
+}
+
+DWORD WINAPI BoardThread(LPVOID) {
+    ServeBoard();
+    return 0;
 }
 
 // ---------------- spoken intents (performed, then confirmed by voice) ------
@@ -1185,37 +1388,20 @@ bool ExecuteIntent(const std::string& tag_inner) {
             return false;
         }
         if (op == "done") {
-            std::vector<std::string> lines = FileLines(TasksPath());
             int target = 0;
             try {
                 target = std::stoi(Trimmed(rest));
             } catch (...) {
                 target = 0;
             }
-            if (target < 1) {
-                Speak("Which number on the list is done?");
+            if (!MarkTaskDone(target)) {
+                Speak(target < 1
+                          ? "Which number on the list is done?"
+                          : "There is no task number " +
+                                std::to_string(target) +
+                                " on the open list.");
                 return false;
             }
-            int seen = 0;
-            bool hit = false;
-            std::string out;
-            for (std::string& line : lines) {
-                if (!hit && line.rfind("0|", 0) == 0) {
-                    ++seen;
-                    if (seen == target) {
-                        out += "1|" + line.substr(2) + "\n";
-                        hit = true;
-                        continue;
-                    }
-                }
-                out += line + "\n";
-            }
-            if (!hit) {
-                Speak("There is no task number " + std::to_string(target) +
-                      " on the open list.");
-                return false;
-            }
-            WriteFileText(TasksPath(), out);
             Speak("Done. One less thing.");
             return false;
         }
@@ -1798,6 +1984,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     ApplyAutostart();
     CreateThread(nullptr, 0, WatchdogThread, nullptr, 0, nullptr);
     CreateThread(nullptr, 0, ReminderThread, nullptr, 0, nullptr);
+    CreateThread(nullptr, 0, BoardThread, nullptr, 0, nullptr);
 
     if (EnsureBrain()) {
         ShowBalloon(g_first_run || g_name.empty()

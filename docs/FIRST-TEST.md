@@ -62,6 +62,17 @@ anything during the test.
 | E5 | Restart the PC (autostart on) | Heka is back in the tray |
 | E6 | Task Manager: find `llama-server.exe` + `heka.exe` | write down RAM at idle |
 
+## F. The wireless board (phones on the same Wi-Fi)
+
+| # | Do | Expect |
+|---|---|---|
+| F1 | On the PC run `ipconfig` and write down the IPv4 address (like 192.168.1.7) | — |
+| F2 | On a phone connected to the **same Wi-Fi**, open `http://THAT-IP:8318` | the board: tasks, reminders, today's handover, last notes, running low |
+| F3 | Add a task by voice on the PC, refresh the phone page | the task appears |
+| F4 | Tap **done** on a task on the phone | it disappears; `heka_tasks.txt` shows `1\|` — same as voice "task one is done" |
+| F5 | From a phone on a DIFFERENT network (mobile data) open the same address | must NOT load — the board answers only inside the building |
+| F6 | Check Task Manager after 5 minutes of the board being open | RAM stable, no runaway growth |
+
 ## Report back
 
 For anything that failed: the exact words you said, what happened instead,
