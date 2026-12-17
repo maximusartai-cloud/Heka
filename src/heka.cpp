@@ -1,5 +1,5 @@
 // ============================================================================
-//  HEKA v1.2.0 - the unnamed, self-fitting, offline AI. Voice only.
+//  HEKA v1.3.0 - the unnamed, self-fitting, offline AI. Voice only.
 //
 //  In ancient Egypt, heka was the force that turns a spoken word into
 //  reality. This engine honors that: it has no name until the user SPEAKS
@@ -7,12 +7,16 @@
 //  Configuration is conversation. The voice is the only door.
 //
 //  Interaction model
-//    - Ctrl+Alt+J (or tray click): beep, speak for ~7s, beep, it thinks,
-//      it answers out loud, in the language you spoke.
+//    - The wake word: Heka's ear never sleeps. Say its name and the
+//      conversation starts by itself - no button, no hotkey. The window's
+//      TALK button (or a tray click) remains only as the backup door:
+//      beep, speak for ~7s, beep, it thinks, it answers out loud, in the
+//      language you spoke.
+//    - First contact: on the very first launch the spoken ritual begins
+//      by itself - name, tone, voice, autostart consent.
 //    - Mouths: every Piper voice found in voice\piper\ is auto-detected
 //      (19 languages ship with the installer; any Piper voice can be
 //      dropped in, including a custom voice set as main in soul.ini).
-//    - First contact: a spoken ritual - name, tone, autostart consent.
 //    - Everything that used to be a command is now a spoken request;
 //      the brain marks the intent and the engine performs it.
 //
@@ -29,6 +33,7 @@
 
 #include <atomic>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -46,6 +51,7 @@
 #pragma comment(lib, "winmm.lib")
 #pragma comment(lib, "urlmon.lib")
 #pragma comment(lib, "ws2_32.lib")
+#pragma comment(lib, "gdi32.lib")
 
 namespace {
 
@@ -54,8 +60,9 @@ constexpr INTERNET_PORT kPort = 8317;
 constexpr UINT WM_TRAY = WM_APP + 1;
 constexpr int IDM_TALK = 1001;
 constexpr int IDM_EXIT = 1002;
-constexpr int HOTKEY_TALK = 1;              // Ctrl+Alt+J
+constexpr UINT WM_STATE = WM_APP + 3;       // window repaint on state change
 constexpr int kRecordMs = 7000;             // listening window per turn
+constexpr int kWakeRecordMs = 2600;         // wake-word sweep per breath
 constexpr std::size_t kMaxHistoryMessages = 24;
 
 // ---------------------------------------------------------------------------
@@ -327,6 +334,15 @@ const std::string kPiperExe = ConfigDir() + "voice\\piper\\piper.exe";
 const std::string kPiperDir = ConfigDir() + "voice\\piper\\";
 
 std::atomic<bool> g_voice_busy{false};
+std::atomic<bool> g_speaking{false};        // true while piper audio plays
+
+// the face: 0 standing by, 1 listening, 2 thinking, 3 speaking
+extern HWND g_hwnd;
+std::atomic<int> g_state{0};
+void SetState(int s) {
+    g_state.store(s);
+    if (g_hwnd) PostMessageA(g_hwnd, WM_STATE, 0, 0);
+}
 
 bool FileExists(const std::string& p) {
     return GetFileAttributesA(p.c_str()) != INVALID_FILE_ATTRIBUTES;
@@ -510,7 +526,9 @@ bool Mci(const char* cmd) {
     return mciSendStringA(cmd, nullptr, 0, nullptr) == 0;
 }
 
-std::string RecordClip(const std::string& wav_path) {
+std::string RecordClip(const std::string& wav_path, bool announce = true,
+                       int ms = kRecordMs) {
+    if (announce) SetState(1);
     if (!Mci("open new type waveaudio alias hekarec")) return "mic open failed";
     if (!Mci("set hekarec time format ms bitspersample 16 channels 1 "
              "samplespersec 16000")) {
@@ -521,7 +539,7 @@ std::string RecordClip(const std::string& wav_path) {
         Mci("close hekarec");
         return "mic record failed";
     }
-    Sleep(kRecordMs);
+    Sleep(ms);
     Mci("stop hekarec");
     std::string save = "save hekarec \"" + wav_path + "\"";
     bool ok = Mci(save.c_str());
@@ -529,12 +547,16 @@ std::string RecordClip(const std::string& wav_path) {
     return ok ? "" : "mic save failed";
 }
 
-std::string Transcribe(const std::string& wav_path) {
+std::string TranscribeWith(const std::string& model, const std::string& wav_path) {
     std::string text = RunCapture(
-        "\"" + kWhisperExe + "\" -m \"" + kWhisperModel + "\" -f \"" +
+        "\"" + kWhisperExe + "\" -m \"" + model + "\" -f \"" +
         wav_path + "\" -nt -np",
         kWhisperExe.substr(0, kWhisperExe.find_last_of("\\/") + 1), nullptr);
     return Trimmed(text);
+}
+
+std::string Transcribe(const std::string& wav_path) {
+    return TranscribeWith(kWhisperModel, wav_path);
 }
 
 std::mutex g_speak_mutex;
@@ -543,13 +565,17 @@ void SpeakAs(const std::string& text, const char* wav_name) {
     std::lock_guard<std::mutex> guard(g_speak_mutex);
     std::string voice = PickVoice(text);
     if (voice.empty()) return;
+    g_speaking.store(true);
     std::string tts_wav = ConfigDir() + wav_name;
     RunCapture(
         "\"" + kPiperExe + "\" --model \"" + voice +
         "\" --output_file \"" + tts_wav + "\"",
         kPiperExe.substr(0, kPiperExe.find_last_of("\\/") + 1),
         &text);
+    SetState(3);
     PlaySoundA(tts_wav.c_str(), nullptr, SND_FILENAME | SND_SYNC);
+    SetState(0);
+    g_speaking.store(false);
 }
 
 void Speak(const std::string& text) {
@@ -3714,6 +3740,7 @@ std::string StripAndExecute(const std::string& reply, bool* hide) {
 }
 
 std::string BrainTurn(const std::string& user_text, bool* hide) {
+    SetState(2);
     g_history.push_back({"user", user_text});
     while (g_history.size() > kMaxHistoryMessages) {
         g_history.erase(g_history.begin() + 1);
@@ -3846,7 +3873,7 @@ void NamingRitual() {
         std::string err = RecordClip(wav);
         if (!err.empty()) {
             Speak("My microphone is not working, sir. Connect one and "
-                  "press the hotkey again.");
+                  "call me again.");
             return;
         }
         std::string heard = Transcribe(wav);
@@ -3903,7 +3930,7 @@ void NamingRitual() {
 
     if (g_name.empty()) {
         Speak("I remain unnamed. An unnamed assistant does not speak. "
-              "Press the hotkey when you are ready to try again.");
+              "Press TALK when you are ready to try again.");
         return;
     }
 
@@ -3967,8 +3994,8 @@ void NamingRitual() {
     g_history.push_back({"system", BuildSystemPrompt()});
 
     Speak("Everything is set. I am " + g_name +
-          ", I live in the tray, and I answer when you press Control Alt J. "
-          "From now on, we only ever talk.");
+          ". From now on, just say my name and I wake. "
+          "We only ever talk.");
 }
 
 // ---------------------------------------------------------------------------
@@ -3985,8 +4012,8 @@ DWORD WINAPI VoiceThread(LPVOID) {
     std::string wav = ConfigDir() + "heka_voice.wav";
 
     if (!VoiceReady()) {
-        Speak("My ears and mouth are not installed yet. Run the setup "
-              "script once, then call me.");
+        Speak("My ears and mouth are not installed yet. Run the Heka "
+              "setup program once, then call me.");
         g_voice_busy = false;
         return 0;
     }
@@ -3994,7 +4021,7 @@ DWORD WINAPI VoiceThread(LPVOID) {
     MessageBeep(MB_OK);
     std::string err = RecordClip(wav);
     if (!err.empty()) {
-        Speak("My microphone did not open. Check it, then press the hotkey "
+        Speak("My microphone did not open. Check it, then call me "
               "again.");
         g_voice_busy = false;
         return 0;
@@ -4055,11 +4082,72 @@ void StartVoiceRound() {
 }
 
 // ---------------------------------------------------------------------------
+// the wake word - the ear that never sleeps
+// ---------------------------------------------------------------------------
+
+std::vector<std::string> WakeWords() {
+    std::vector<std::string> words = {
+        "heka", "heca", "haka", "hika", "hayka", "heika"};
+    std::string name = AsciiLower(g_name);
+    if (name.size() >= 3) {
+        words.push_back(name);
+        std::string flat;
+        for (char c : name) {
+            if (c != ' ') flat += c;
+        }
+        if (flat != name) words.push_back(flat);
+    }
+    return words;
+}
+
+bool HeardWakeWord(const std::string& text) {
+    std::string t = " " + AsciiLower(text) + " ";
+    for (const std::string& w : WakeWords()) {
+        if (t.find(w) != std::string::npos) return true;
+    }
+    return false;
+}
+
+std::string WakeModel() {
+    std::string tiny = ConfigDir() + "voice\\ggml-tiny.bin";
+    return FileExists(tiny) ? tiny : kWhisperModel;
+}
+
+// A short sweep of sound every breath, checked for the name. The ear rests
+// while a round is busy or Heka is speaking, so it can never hear its own
+// voice. Before the naming ritual there is no name to listen for.
+DWORD WINAPI WakeThread(LPVOID) {
+    std::string wav = ConfigDir() + "heka_wake.wav";
+    for (;;) {
+        Sleep(400);
+        if (g_first_run || g_name.empty()) continue;
+        if (g_voice_busy.load() || g_speaking.load()) continue;
+        std::string model = WakeModel();
+        if (!FileExists(kWhisperExe) || !FileExists(model)) continue;
+        std::string err = RecordClip(wav, false, kWakeRecordMs);
+        if (!err.empty()) {
+            Sleep(2500);
+            continue;
+        }
+        std::string heard = TranscribeWith(model, wav);
+        if (!heard.empty() && HeardWakeWord(heard)) {
+            StartVoiceRound();
+        }
+    }
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
 // tray
 // ---------------------------------------------------------------------------
 
 HWND g_hwnd = nullptr;
 NOTIFYICONDATAA g_nid{};
+HBRUSH g_bg_brush = nullptr;
+HBRUSH g_panel_brush = nullptr;
+HFONT g_font_title = nullptr;
+HFONT g_font_status = nullptr;
+HFONT g_font_btn = nullptr;
 
 void ShowBalloon(const std::string& text) {
     if (!g_hwnd) return;
@@ -4077,9 +4165,117 @@ void ShowBalloon(const std::string& text) {
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
-    if (msg == WM_HOTKEY) {
-        if (wparam == HOTKEY_TALK) StartVoiceRound();
+    if (msg == WM_CREATE) {
+        if (!g_font_title) {
+            g_font_title = CreateFontA(30, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0,
+                                       DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                       CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                       DEFAULT_PITCH, "Segoe UI");
+            g_font_status = CreateFontA(16, 0, 0, 0, FW_NORMAL, 0, 0, 0,
+                                        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                        CLIP_DEFAULT_PRECIS,
+                                        CLEARTYPE_QUALITY, DEFAULT_PITCH,
+                                        "Segoe UI");
+            g_font_btn = CreateFontA(24, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0,
+                                     DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                     CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                     DEFAULT_PITCH, "Segoe UI");
+        }
+        CreateWindowExA(0, "BUTTON", "TALK",
+                        WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 40, 440, 300,
+                        68, hwnd, (HMENU)IDM_TALK,
+                        ((LPCREATESTRUCT)lparam)->hInstance, nullptr);
+        SetTimer(hwnd, 1, 90, nullptr);
         return 0;
+    }
+    if (msg == WM_TIMER) {
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    }
+    if (msg == WM_STATE) {
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    }
+    if (msg == WM_ERASEBKGND) return 1;
+    if (msg == WM_PAINT) {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(hwnd, &ps);
+        RECT rc;
+        GetClientRect(hwnd, &rc);
+        FillRect(dc, &rc, g_bg_brush);
+        SetBkMode(dc, TRANSPARENT);
+        int cx = rc.right / 2;
+        int cy = 180;
+        HPEN gold_pen = CreatePen(PS_SOLID, 2, RGB(0xD6, 0xAD, 0x55));
+        HPEN turq_pen = CreatePen(PS_SOLID, 2, RGB(0x36, 0xD6, 0xCB));
+        HGDIOBJ old_pen = SelectObject(dc, gold_pen);
+        HGDIOBJ old_brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
+        Ellipse(dc, cx - 100, cy - 100, cx + 100, cy + 100);
+        SelectObject(dc, turq_pen);
+        Ellipse(dc, cx - 64, cy - 64, cx + 64, cy + 64);
+        int state = g_state.load();
+        double phase =
+            (GetTickCount() % 2000) / 2000.0 * 3.14159265 * 2.0;
+        int r = 30 + (int)((state == 0 ? 5.0 : 12.0) *
+                           (0.5 + 0.5 * std::sin(phase)));
+        HBRUSH core = CreateSolidBrush(state == 3
+                                           ? RGB(0x36, 0xD6, 0xCB)
+                                           : RGB(0xD6, 0xAD, 0x55));
+        SelectObject(dc, core);
+        Ellipse(dc, cx - r, cy - r, cx + r, cy + r);
+        DeleteObject(core);
+        SelectObject(dc, old_pen);
+        SelectObject(dc, old_brush);
+        DeleteObject(gold_pen);
+        DeleteObject(turq_pen);
+        HFONT old_font = (HFONT)SelectObject(dc, g_font_title);
+        SetTextColor(dc, RGB(0xD6, 0xAD, 0x55));
+        std::string title = g_name.empty() ? std::string("HEKA") : g_name;
+        for (char& c : title) c = (char)std::toupper((unsigned char)c);
+        RECT tr = {0, cy + 118, rc.right, cy + 160};
+        DrawTextA(dc, title.c_str(), -1, &tr,
+                  DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+        SelectObject(dc, g_font_status);
+        const char* status =
+            state == 1 ? "Listening..."
+                       : state == 2 ? "Thinking..."
+                                    : state == 3 ? "Speaking..."
+                                                 : "Standing by.";
+        SetTextColor(dc, state == 1 ? RGB(0x36, 0xD6, 0xCB)
+                                    : RGB(0x84, 0x91, 0xA3));
+        RECT sr = {0, cy + 164, rc.right, cy + 194};
+        DrawTextA(dc, status, -1, &sr,
+                  DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+        SetTextColor(dc, RGB(0x52, 0x5E, 0x70));
+        RECT fr = {0, rc.bottom - 46, rc.right, rc.bottom - 22};
+        std::string footer = g_name.empty()
+            ? std::string("Press TALK once - the naming ritual begins.")
+            : "Say '" + g_name + "' to wake me. TALK is the backup.";
+        DrawTextA(dc, footer.c_str(), -1, &fr,
+                  DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+        SelectObject(dc, old_font);
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    if (msg == WM_DRAWITEM) {
+        const DRAWITEMSTRUCT* d = (const DRAWITEMSTRUCT*)lparam;
+        if (d->CtlID == IDM_TALK) {
+            FillRect(d->hDC, &d->rcItem, g_panel_brush);
+            SetDCBrushColor(d->hDC, RGB(0xD6, 0xAD, 0x55));
+            HBRUSH edge = (HBRUSH)GetCurrentObject(d->hDC, OBJ_BRUSH);
+            FrameRect(d->hDC, &d->rcItem, edge);
+            SetBkMode(d->hDC, TRANSPARENT);
+            SetTextColor(d->hDC, RGB(0xD6, 0xAD, 0x55));
+            SelectObject(d->hDC, g_font_btn);
+            RECT tr = d->rcItem;
+            DrawTextA(d->hDC, "TALK", -1, &tr,
+                      DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+            return TRUE;
+        }
+        return DefWindowProcA(hwnd, msg, wparam, lparam);
+    }
+    if (msg == WM_CTLCOLORBTN) {
+        return (LRESULT)g_bg_brush;
     }
     if (msg == WM_TRAY) {
         if (lparam == WM_LBUTTONUP) {
@@ -4089,8 +4285,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
             GetCursorPos(&pt);
             HMENU menu = CreatePopupMenu();
             std::string label = g_name.empty()
-                ? std::string("Talk to Heka (Ctrl+Alt+J)")
-                : "Talk to " + g_name + " (Ctrl+Alt+J)";
+                ? std::string("Talk to Heka")
+                : "Talk to " + g_name;
             AppendMenuA(menu, MF_STRING, IDM_TALK, label.c_str());
             AppendMenuA(menu, MF_SEPARATOR, 0, nullptr);
             AppendMenuA(menu, MF_STRING, IDM_EXIT, "Exit");
@@ -4128,9 +4324,21 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     wc.lpfnWndProc = WndProc;
     wc.hInstance = instance;
     wc.lpszClassName = "HekaHost";
+    wc.hbrBackground = nullptr;
     RegisterClassA(&wc);
-    g_hwnd = CreateWindowExA(0, "HekaHost", "Heka", 0, 0, 0, 0, 0,
-                             HWND_MESSAGE, nullptr, instance, nullptr);
+
+    g_bg_brush = CreateSolidBrush(RGB(0x08, 0x0B, 0x12));
+    g_panel_brush = CreateSolidBrush(RGB(0x10, 0x17, 0x22));
+
+    DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    RECT wr = {0, 0, 380, 560};
+    AdjustWindowRect(&wr, style, FALSE);
+    g_hwnd = CreateWindowExA(0, "HekaHost", "Heka", style, CW_USEDEFAULT,
+                             CW_USEDEFAULT, wr.right - wr.left,
+                             wr.bottom - wr.top, nullptr, nullptr, instance,
+                             nullptr);
+    ShowWindow(g_hwnd, SW_SHOW);
+    UpdateWindow(g_hwnd);
 
     g_nid.cbSize = sizeof(g_nid);
     g_nid.hWnd = g_hwnd;
@@ -4139,12 +4347,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     g_nid.uCallbackMessage = WM_TRAY;
     g_nid.hIcon = LoadIconA(nullptr, MAKEINTRESOURCEA(32512));
     std::string tip = g_name.empty()
-        ? std::string("Heka - unnamed (Ctrl+Alt+J)")
-        : "Heka - " + g_name + " (Ctrl+Alt+J)";
+        ? std::string("Heka - unnamed")
+        : "Heka - " + g_name;
     lstrcpynA(g_nid.szTip, tip.c_str(), (int)sizeof(g_nid.szTip));
     Shell_NotifyIconA(NIM_ADD, &g_nid);
-
-    RegisterHotKey(g_hwnd, HOTKEY_TALK, MOD_CONTROL | MOD_ALT, 'J');
 
     g_server_path = LocateServer();
     ChooseBrain();
@@ -4152,11 +4358,19 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     CreateThread(nullptr, 0, WatchdogThread, nullptr, 0, nullptr);
     CreateThread(nullptr, 0, ReminderThread, nullptr, 0, nullptr);
     CreateThread(nullptr, 0, BoardThread, nullptr, 0, nullptr);
+    CreateThread(nullptr, 0, WakeThread, nullptr, 0, nullptr);
+
+    if (g_first_run || g_name.empty()) {
+        StartVoiceRound();
+    }
 
     if (EnsureBrain()) {
-        ShowBalloon(g_first_run || g_name.empty()
-            ? "First contact waiting - press Ctrl+Alt+J and SPEAK its name."
-            : "Awake. Ctrl+Alt+J and just talk.");
+        if (g_first_run || g_name.empty()) {
+            ShowBalloon(
+                "First contact - the naming ritual begins now, just speak.");
+        } else {
+            ShowBalloon("Awake. Say '" + g_name + "' and I answer.");
+        }
     } else {
         ShowBalloon("Brain could not start - retrying in the background.");
     }

@@ -1,22 +1,27 @@
 # Heka first real-world test — the 10-minute checklist
 
-Run this on the real laptop, with a real microphone, after installing the
-v1.2.0 build. For every step write down: what you SAID, what Heka DID, and
-what the file shows. Report every failure, even a small one. Do not fix
-anything during the test.
+Run this on the real laptop, with a real microphone, after the Heka setup
+program (v1.3.0) has finished. For every step write down: what you SAID,
+what Heka DID, and what the file shows. Report every failure, even a small
+one. Do not fix anything during the test.
 
 ## Before you start
 
-1. `heka.exe` from the latest GitHub release is copied over the old one in
-   the install folder.
-2. Double-click it. A tray icon appears.
+1. Unpack `Heka-Windows.zip` from the latest GitHub release (it contains
+   `heka.exe` and `heka-setup.exe` — keep them in the same folder).
+2. Run `heka-setup.exe`, press **INSTALL**, and wait for the bar to reach
+   the end. It downloads everything once (ears, mouth, voices, brain) —
+   after this, Heka never needs the internet again.
+3. Press **LAUNCH HEKA** (or the new desktop shortcut).
+4. The naming ritual starts **by itself** — just speak: give him a name,
+   confirm it, pick a tone, decide autostart. No clicks, no typing.
 
 ## A. Boot and identity
 
 | # | Do | Expect |
 |---|---|---|
 | A1 | Look at the system tray | Heka icon, tooltip shows its name |
-| A2 | Press Ctrl+Alt+J | beep, ~7 s listening, beep, spoken answer |
+| A2 | Say his name out loud (the wake word) | the conversation starts by itself: beep, ~7 s listening, spoken answer. The TALK button does the same thing as a backup |
 | A3 | Say "help" | it lists abilities **including the work commands** (notes, tasks, reminders, handover) |
 
 ## B. Old abilities still work
@@ -57,10 +62,11 @@ anything during the test.
 |---|---|---|
 | E1 | Say a command 3 times quickly | every turn answered |
 | E2 | Same commands with a fan/TV on | note how often it mishears |
-| E3 | Press Ctrl+Alt+J and stay silent | recovers politely, no crash |
+| E3 | Say his name (wake word) and stay silent | recovers politely, no crash |
 | E4 | Start a conversation right when a reminder fires | no crash, no overlap garbage — note what you heard |
 | E5 | Restart the PC (autostart on) | Heka is back in the tray |
 | E6 | Task Manager: find `llama-server.exe` + `heka.exe` | write down RAM at idle |
+| E7 | Talk near the PC for 2 minutes **without** saying his name | the ear must not wake by itself — note every false wake-up |
 
 ## F. The wireless board (phones on the same Wi-Fi)
 
