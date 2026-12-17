@@ -911,6 +911,7 @@ std::string ExtractContent(const std::string& response) {
 
 void ShowBalloon(const std::string& text);
 std::string GenderFromName(const std::string& name);
+int ConfirmByVoice(const std::string& readback);
 
 std::string SanitizeLine(const std::string& text) {
     std::string out;
@@ -1128,6 +1129,46 @@ std::string DayBriefing() {
 }
 
 // checks due reminders every few seconds and speaks them out loud
+// ---------------------------------------------------------------------------
+// automatic daily backup: every data file copied to backup\<date>\ at boot.
+// The owner trusts Heka with business records; losing them is losing him.
+// ---------------------------------------------------------------------------
+
+void BackupOne(const std::string& dir, const std::string& name) {
+    std::string src = ConfigDir() + name;
+    std::string data = ReadFileText(src);
+    if (data.empty()) return;
+    WriteFileText(dir + name, data);
+}
+
+void DailyBackup() {
+    std::string root = ConfigDir() + "backup";
+    CreateDirectoryA(root.c_str(), nullptr);
+    std::string dir = root + "\\" + TodayStamp();
+    CreateDirectoryA(dir.c_str(), nullptr);
+    BackupOne(dir, "soul.ini");
+    BackupOne(dir, "brand.ini");
+    BackupOne(dir, "stock.csv");
+    BackupOne(dir, "heka_notes.txt");
+    BackupOne(dir, "heka_tasks.txt");
+    BackupOne(dir, "heka_reminders.txt");
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA((ConfigDir() + "handover_*.txt").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            BackupOne(dir, fd.cFileName);
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+    h = FindFirstFileA((ConfigDir() + "money_*.csv").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            BackupOne(dir, fd.cFileName);
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+}
+
 DWORD WINAPI ReminderThread(LPVOID) {
     for (;;) {
         Sleep(4000);
@@ -1742,13 +1783,23 @@ bool ExecuteIntent(const std::string& tag_inner) {
             Speak("Give me the number and what it was for.");
             return false;
         }
+        int verdict = ConfirmByVoice(
+            "Record " + std::to_string(amount) +
+            (verb == "sold" ? " in for " : " out for ") + what + "?");
+        if (verdict == 0) {
+            Speak("Not recorded.");
+            return false;
+        }
+        if (verdict == -1) {
+            Speak("I did not hear a clear yes, so nothing was recorded. "
+                  "Say it again please.");
+            return false;
+        }
         AppendLine(MoneyPath(), ClockStamp() + "," +
                                     (verb == "sold" ? "in," : "out,") +
                                     std::to_string(amount) + "," + what);
-        Speak(verb == "sold" ? "Recorded. " + std::to_string(amount) +
-                                   " in."
-                             : "Recorded. " + std::to_string(amount) +
-                                   " out.");
+        Speak("Recorded. " + std::to_string(amount) +
+              (verb == "sold" ? " in." : " out."));
         return false;
     }
     if (verb == "money") {
@@ -1890,6 +1941,20 @@ bool SaidNo(const std::string& text) {
            t.find(" la ") != std::string::npos ||
            t.find("lama") != std::string::npos ||
            t.find(" khalas") != std::string::npos;
+}
+
+// spoken confirmation before anything that touches money or stock:
+// speaks the read-back, listens for yes/no. 1 yes, 0 no, -1 unclear.
+int ConfirmByVoice(const std::string& readback) {
+    Speak(readback + " Say yes to record, or no to drop it.");
+    MessageBeep(MB_OK);
+    std::string wav = ConfigDir() + "heka_confirm.wav";
+    std::string err = RecordClip(wav);
+    std::string heard = err.empty() ? Transcribe(wav) : "";
+    if (heard.empty()) return -1;
+    if (SaidYes(heard)) return 1;
+    if (SaidNo(heard)) return 0;
+    return -1;
 }
 
 std::string PersonaFromSpeech(const std::string& text) {
@@ -2212,6 +2277,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     std::srand(static_cast<unsigned>(std::time(nullptr)));
     LoadConfig();
+    DailyBackup();
 
     WNDCLASSA wc{};
     wc.lpfnWndProc = WndProc;

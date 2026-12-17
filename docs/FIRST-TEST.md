@@ -77,10 +77,11 @@ anything during the test.
 
 | # | Do | Expect |
 |---|---|---|
-| G1 | Say "we sold twenty" (or Arabic) | "Recorded. 20 in." |
-| G2 | Say "we spent twelve on bags" | "Recorded. 12 out." |
+| G1 | Say "we sold twenty" (or Arabic) | it READS BACK "Record 20 in for ...? Say yes or no" → say yes → "Recorded. 20 in." → say no → "Not recorded." |
+| G2 | Say "we spent twelve on bags" | same confirmation dance; answer yes |
 | G3 | Say "how much today" | speaks in/out/net/entries; check `money_2026-12.csv` matches |
 | G4 | Say "give me the day" | one spoken briefing: tasks, money, low stock, reminders, handover |
+| G5 | Restart Heka, look in the `backup\<today>\` folder | copies of notes, tasks, reminders, money CSV, stock, config are there |
 
 ## Report back
 
