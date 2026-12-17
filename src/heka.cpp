@@ -811,6 +811,13 @@ std::string BuildSystemPrompt() {
                         "approves and sends it. The stock list holds "
                         "products and quantities only, never patient "
                         "information.\n")) +
+           "[ACTION:sold:amount:what] - they reported a sale (" +
+           "convert spoken numbers to digits)\n"
+           "[ACTION:spent:amount:what] - they reported an expense\n"
+           "[ACTION:money] - they asked how much money came in and went "
+           "out today\n"
+           "[ACTION:briefing] - they asked for the daily briefing: give me "
+           "the day / how is today / brief me\n"
            "Never write a tag in normal conversation. If the request is just "
            "talk, answer normally with no tag.\n"
            "\n"
@@ -1019,6 +1026,105 @@ bool MarkTaskDone(int target, const std::string& who = "") {
     if (!hit) return false;
     WriteFileText(TasksPath(), out);
     return true;
+}
+
+// ---------------------------------------------------------------------------
+// money log: spoken sales and expenses, one CSV per month, and the owner's
+// daily briefing. Files only, offline, numbers the owner can verify.
+// ---------------------------------------------------------------------------
+
+std::string MoneyPath() {
+    return ConfigDir() + "money_" + TodayStamp().substr(0, 7) + ".csv";
+}
+
+void TodayMoney(int* cash_in, int* cash_out, int* entries) {
+    *cash_in = 0;
+    *cash_out = 0;
+    *entries = 0;
+    std::string today = TodayStamp();
+    for (const std::string& line : FileLines(MoneyPath())) {
+        if (line.rfind(today, 0) != 0) continue;
+        std::size_t c1 = line.find(',');
+        if (c1 == std::string::npos) continue;
+        std::size_t c2 = line.find(',', c1 + 1);
+        if (c2 == std::string::npos) continue;
+        std::size_t c3 = line.find(',', c2 + 1);
+        if (c3 == std::string::npos) continue;
+        std::string dir = line.substr(c1 + 1, c2 - c1 - 1);
+        int amount = 0;
+        try {
+            amount = std::stoi(Trimmed(line.substr(c2 + 1, c3 - c2 - 1)));
+        } catch (...) {
+            continue;
+        }
+        if (dir == "in") *cash_in += amount;
+        else if (dir == "out") *cash_out += amount;
+        else continue;
+        ++(*entries);
+    }
+}
+
+int CountLowStock() {
+    int count = 0;
+    for (const StockItem& item : ReadStock()) {
+        if (item.qty <= item.min_qty) ++count;
+    }
+    return count;
+}
+
+// the owner's daily briefing, spoken in one breath
+std::string DayBriefing() {
+    std::string s = "Here is the day. ";
+    std::vector<std::string> open;
+    for (const std::string& line : FileLines(TasksPath())) {
+        if (line.rfind("0|", 0) == 0) open.push_back(line.substr(2));
+    }
+    if (open.empty()) {
+        s += "No open tasks. ";
+    } else {
+        s += std::to_string(open.size()) + " open tasks, starting with " +
+             open[0] + ". ";
+    }
+    int cash_in = 0;
+    int cash_out = 0;
+    int entries = 0;
+    TodayMoney(&cash_in, &cash_out, &entries);
+    if (entries > 0) {
+        s += "Money today: " + std::to_string(cash_in) + " in, " +
+             std::to_string(cash_out) + " out. ";
+    }
+    int low = CountLowStock();
+    if (low > 0) {
+        s += std::to_string(low) + " items are running low - say what is "
+             "running low to hear them. ";
+    }
+    int upcoming = 0;
+    std::time_t now = std::time(nullptr);
+    std::string next_reminder;
+    for (const std::string& line : FileLines(RemindersPath())) {
+        std::size_t bar = line.find('|');
+        if (bar == std::string::npos) continue;
+        long long due = -1;
+        try {
+            due = std::stoll(line.substr(0, bar));
+        } catch (...) {
+            continue;
+        }
+        if (due <= static_cast<long long>(now)) continue;
+        ++upcoming;
+        if (next_reminder.empty())
+            next_reminder = line.substr(bar + 1);
+    }
+    if (upcoming > 0) {
+        s += std::to_string(upcoming) + " reminders coming, next: " +
+             next_reminder + ". ";
+    }
+    std::vector<std::string> handover = FileLines(HandoverPath());
+    if (!handover.empty()) {
+        s += "Today's handover has " + std::to_string(handover.size()) +
+             " notes. ";
+    }
+    return s;
 }
 
 // checks due reminders every few seconds and speaks them out loud
@@ -1618,6 +1724,53 @@ bool ExecuteIntent(const std::string& tag_inner) {
         Speak("I do not have " + SanitizeLine(value) + " in the stock list.");
         return false;
     }
+    if (verb == "sold" || verb == "spent") {
+        std::size_t sub = value.find(':');
+        if (sub == std::string::npos) {
+            Speak(verb == "sold" ? "Sold for how much?"
+                                 : "Spent how much?");
+            return false;
+        }
+        int amount = 0;
+        try {
+            amount = std::stoi(Trimmed(value.substr(0, sub)));
+        } catch (...) {
+            amount = 0;
+        }
+        std::string what = SanitizeLine(value.substr(sub + 1));
+        if (amount < 1 || amount > 100000000 || what.empty()) {
+            Speak("Give me the number and what it was for.");
+            return false;
+        }
+        AppendLine(MoneyPath(), ClockStamp() + "," +
+                                    (verb == "sold" ? "in," : "out,") +
+                                    std::to_string(amount) + "," + what);
+        Speak(verb == "sold" ? "Recorded. " + std::to_string(amount) +
+                                   " in."
+                             : "Recorded. " + std::to_string(amount) +
+                                   " out.");
+        return false;
+    }
+    if (verb == "money") {
+        int cash_in = 0;
+        int cash_out = 0;
+        int entries = 0;
+        TodayMoney(&cash_in, &cash_out, &entries);
+        if (entries == 0) {
+            Speak("No money recorded today yet. Say sold or spent and the "
+                  "amount, and I will keep the count.");
+            return false;
+        }
+        Speak("Today: " + std::to_string(cash_in) + " in, " +
+              std::to_string(cash_out) + " out, " +
+              std::to_string(cash_in - cash_out) + " net, from " +
+              std::to_string(entries) + " entries.");
+        return false;
+    }
+    if (verb == "briefing" || verb == "day") {
+        Speak(DayBriefing());
+        return false;
+    }
     if (verb == "help") {
         Speak("Talk to me normally, in any language. Ask me anything. You can "
               "also say: scan yourself, which brain do you run, change your "
@@ -1627,7 +1780,10 @@ bool ExecuteIntent(const std::string& tag_inner) {
               "task two is done, remind me in ten minutes to something, or "
               "add to the handover. If a stock list is here, you can also "
               "ask if something is available, what is running low, or say "
-              "make the order list. I stay in the tray.");
+              "make the order list. For money, say: we sold something for "
+              "this much, we spent this much on something, or how much "
+              "today. Say give me the day for your briefing. I stay in the "
+              "tray.");
         return false;
     }
     if (verb == "hide") {

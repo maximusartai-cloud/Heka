@@ -73,6 +73,15 @@ anything during the test.
 | F5 | From a phone on a DIFFERENT network (mobile data) open the same address | must NOT load — the board answers only inside the building |
 | F6 | Check Task Manager after 5 minutes of the board being open | RAM stable, no runaway growth |
 
+## G. Money and the daily briefing
+
+| # | Do | Expect |
+|---|---|---|
+| G1 | Say "we sold twenty" (or Arabic) | "Recorded. 20 in." |
+| G2 | Say "we spent twelve on bags" | "Recorded. 12 out." |
+| G3 | Say "how much today" | speaks in/out/net/entries; check `money_2026-12.csv` matches |
+| G4 | Say "give me the day" | one spoken briefing: tasks, money, low stock, reminders, handover |
+
 ## Report back
 
 For anything that failed: the exact words you said, what happened instead,
