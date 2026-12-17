@@ -117,6 +117,25 @@ anything during the test.
 | I14 | Say "branch status" | speaks record counts, "nothing is synced anywhere" |
 | I15 | Full run with Wi-Fi off | everything above still works |
 
+## J. Batch 003 — appointments, customers, weekly report
+
+| # | Do | Expect |
+|---|---|---|
+| J1 | Say "add an appointment: meet the supplier, tomorrow at ten" | full read-back with the resolved DATE and time → YES → saved with APT-... id |
+| J2 | Repeat J1 but say NO at the confirmation | "Nothing was saved." — CSV unchanged |
+| J3 | Say "what is today" then "what is coming" | appointments in chronological order |
+| J4 | Say "cancel the supplier meeting" → YES | status CANCELLED in file, history intact |
+| J5 | Say "add customer Abu Omar, buys spare parts weekly" → YES | CUS-... id |
+| J6 | Add → NO at confirmation | nothing saved |
+| J7 | Say "rename customer Abu Omar to Omar" → YES; then "deactivate Omar" → YES | UPDATE + DEACTIVATE events, ID preserved |
+| J8 | Say "list customers" | active only — deactivated excluded |
+| J9 | Say "the weekly report" | tasks, money, waste, production, suppliers, customers, appointments — check two figures against the CSVs |
+| J10 | Say "the weekly report for the previous week" | speaks previous Monday–Sunday |
+| J11 | Say "weekly report custom from 2026-13-40 to 2026-12-01" | rejected as unclear — never guessed |
+| J12 | Open the board | Appointments, Customers, and Weekly report sections visible, read-only |
+| J13 | Restart Heka | appointments/customers survive; backup folder contains both new files |
+| J14 | Full checklist run with Wi-Fi off | everything works |
+
 ## Report back
 
 For anything that failed: the exact words you said, what happened instead,
