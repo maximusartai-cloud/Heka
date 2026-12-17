@@ -28,6 +28,25 @@ survive the shift change.
   patient care. This is a hard line, and every buyer-facing document repeats
   it.
 
+## The digital employee (how it is pitched)
+
+Heka is not sold as software. It is sold as **hiring a digital employee**:
+
+| A human employee | Heka |
+|---|---|
+| First day: meets the team | Naming ritual: the boss gives it its name, it picks its own voice |
+| Job description | The work pack (pharmacy, kitchen, security...) |
+| Learns the shift | Handover files — reads what happened before it |
+| Asks the boss before spending money | Prepares the order; a human approves and sends |
+| Forgets after a bad day | Every note, task and reminder stays in its files |
+| Monthly salary, insurance, days off | One-time price. No subscription. No days off |
+| Needs a desk and a computer | Needs one machine — everything else reaches it over the shop's Wi-Fi |
+
+**No wires anywhere.** The staff talk to it by voice. The boss checks its
+work from any phone on the same Wi-Fi (the LAN window). Setup is remote or
+one download — no USB sticks, no cables, no visiting card needed. The
+employee simply *works in the building*, like everyone else.
+
 ## Who it fits
 
 Any shift-based workplace with busy hands: pharmacies, restaurants, hotel
