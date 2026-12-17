@@ -16,6 +16,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - **One-double-click install** — `installer/Install-Heka.bat`: the buyer saves one file and double-clicks it. No terminal, no Visual Studio, no CMake. The ready-made program comes from GitHub Releases (built by CI, `.github/workflows/build.yml`); building from source is only a silent fallback.
 - Ears documentation corrected: whisper hears ~100 languages; replies answer in the user's language whatever it is.
 - **Intent parser hardened** — a malformed `[ACTION:` tag (no closing bracket) no longer leaks into the spoken reply; found by the new ~21.7M-check fuzz battery (`tests/`, verbatim extraction of the engine's decision logic).
+- **Voice lab, honestly labeled** — the NewVoice C++ port's five experimental voices appear on the Voice screen as lab cards showing their real gate status (all failed the whisper round-trip intelligibility test, `docs/VOICES.md`); they are previews, not mouths.
 
 ### Changed
 - The mouth picker no longer assumes exactly two voices; voices are scanned, ranked (main voice → language match → English → first found), and used per reply.

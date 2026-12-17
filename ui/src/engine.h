@@ -56,6 +56,14 @@ struct VoiceInfo {
     bool installed = false;
 };
 
+// A voice from the experimental NewVoice lab (separate repository).
+// These are NOT usable mouths: shown honestly with their gate status.
+struct LabVoiceInfo {
+    QString name;
+    QString gender;          // "male" | "female" | "neutral"
+    QString gateStatus;      // result of the whisper round-trip test
+};
+
 struct HardwareInfo {
     QString cpuName = "PREVIEW";
     int cores = 0;
@@ -90,6 +98,7 @@ public:
     virtual HardwareInfo hardware() const = 0;
     virtual SettingsInfo settings() const = 0;
     virtual QList<VoiceInfo> voices() const = 0;
+    virtual QList<LabVoiceInfo> labVoices() const = 0;
     virtual QStringList recentInteractions() const = 0;
 
     virtual void setPersona(const QString&) {}
@@ -170,6 +179,26 @@ public:
         add("vi_VN-vais1000-medium", "vi", "Tiếng Việt", "female");
         add("th_TH-tsync2-medium", "th", "ไทย", "female");
         add("sw_CD-lanfrica-medium", "sw", "Kiswahili", "male");
+        return out;
+    }
+
+    QList<LabVoiceInfo> labVoices() const override {
+        // C++ port of NewVoice (branch vibe/cpp-port-a035e3), tested 2026-12:
+        // compiled clean, 56/56 internal tests, 192x realtime - but the
+        // whisper round-trip gate FAILED for every voice (see docs/VOICES.md).
+        QList<LabVoiceInfo> out;
+        const auto add = [&out](const QString& n, const QString& g) {
+            LabVoiceInfo v;
+            v.name = n;
+            v.gender = g;
+            v.gateStatus = "gate: failed — lab only";
+            out.push_back(v);
+        };
+        add("nova", "female");
+        add("pip", "female");
+        add("atlas", "male");
+        add("sable", "male");
+        add("ember", "neutral");
         return out;
     }
 
@@ -262,6 +291,7 @@ public:
     HardwareInfo hardware() const override { return m_mock.hardware(); }
     SettingsInfo settings() const override { return m_mock.settings(); }
     QList<VoiceInfo> voices() const override { return m_mock.voices(); }
+    QList<LabVoiceInfo> labVoices() const override { return m_mock.labVoices(); }
     QStringList recentInteractions() const override {
         return m_mock.recentInteractions();
     }

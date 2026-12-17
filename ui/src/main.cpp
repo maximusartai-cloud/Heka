@@ -564,6 +564,27 @@ public:
         }
         scroll->setWidget(host);
         root->addWidget(scroll, 1);
+
+        // experimental voices from the NewVoice lab (separate repository).
+        // Honest by design: shown with their real gate status; they are not
+        // usable mouths until they pass the intelligibility test.
+        root->addWidget(makeCaption(
+            "Experimental — NewVoice lab (C++ port). These voices failed the "
+            "whisper round-trip gate and cannot speak for Heka yet. Shown as "
+            "research, not as options."));
+        auto* labRow = new QHBoxLayout;
+        labRow->setSpacing(10);
+        for (const heka::LabVoiceInfo& lv : engine->labVoices()) {
+            auto* card = glassPanel();
+            auto* cl = new QVBoxLayout(card);
+            cl->setContentsMargins(12, 10, 12, 10);
+            auto* n = new QLabel(lv.name);
+            n->setObjectName("voiceName");
+            cl->addWidget(n);
+            cl->addWidget(new QLabel(QString("%1 · %2").arg(lv.gender, lv.gateStatus)));
+            labRow->addWidget(card, 1);
+        }
+        root->addLayout(labRow);
     }
 
 private:
