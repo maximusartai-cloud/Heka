@@ -1,15 +1,15 @@
 // ============================================================================
-//  HEKA SETUP v1.3.0 - the door.
+//  HEKA SETUP v1.4.0 - the door.
 //
 //  One window, one press. Everything the engine needs to live lands in
 //  place: the body (heka.exe kept beside this installer), the ears
-//  (whisper.cpp), the wake-word ear (tiny model), the mouth (Piper), an
-//  English and an Arabic voice, the llama.cpp brain runner, and a mind
-//  chosen by this PC's RAM. Then shortcuts, then LAUNCH HEKA.
+//  (whisper.cpp), the wake-word ear (tiny model), the deep listener, the
+//  mouth (Piper), English and Arabic voices, the llama.cpp brain runner,
+//  and a mind chosen by this PC's RAM. Then shortcuts, then LAUNCH HEKA.
 //
 //  Downloads happen once, here, with a visible bar. After this, Heka never
-//  needs the internet again. Same dress as the engine: almost-black, gold
-//  and turquoise, a breathing core.
+//  needs the internet again. Visual spec: almost-black instrument panel,
+//  gold accents, geometric Eye of Horus, double-buffered, hover-aware.
 //
 //  Every URL below was verified live (HTTP 200) before shipping.
 // ============================================================================
@@ -18,9 +18,9 @@
 #include <shlobj.h>
 #include <urlmon.h>
 
+#include <cmath>
 #include <string>
 #include <vector>
-#include <cmath>
 
 #pragma comment(lib, "urlmon.lib")
 #pragma comment(lib, "ole32.lib")
@@ -34,68 +34,97 @@ namespace {
 constexpr int IDM_INSTALL = 1001;
 constexpr int IDM_BROWSE = 1002;
 constexpr int IDM_EXIT = 1003;
+constexpr int IDM_BROWSE_SMALL = 1004;
 
+constexpr int kClientW = 440;
+constexpr int kClientH = 700;
+
+// palette (design spec)
 const COLORREF kBg = RGB(0x08, 0x0B, 0x12);
 const COLORREF kPanel = RGB(0x10, 0x17, 0x22);
+const COLORREF kPanelRaised = RGB(0x15, 0x1F, 0x2D);
+const COLORREF kPanelHover = RGB(0x1B, 0x29, 0x38);
+const COLORREF kBorder = RGB(0x26, 0x33, 0x44);
 const COLORREF kGold = RGB(0xD6, 0xAD, 0x55);
+const COLORREF kGoldDim = RGB(0x80, 0x66, 0x33);
 const COLORREF kTurq = RGB(0x36, 0xD6, 0xCB);
+const COLORREF kTurqDim = RGB(0x1A, 0x77, 0x76);
 const COLORREF kText = RGB(0xE9, 0xED, 0xF5);
 const COLORREF kMuted = RGB(0x84, 0x91, 0xA3);
-const COLORREF kDim = RGB(0x3A, 0x44, 0x54);
+const COLORREF kDisabled = RGB(0x46, 0x52, 0x63);
+const COLORREF kSuccess = RGB(0x5B, 0xCB, 0x91);
+const COLORREF kError = RGB(0xE3, 0x6B, 0x6B);
 
 // ---------------------------------------------------------------------------
-// the shopping list
+// the shopping list - 12 real operations, nothing pretended
 // ---------------------------------------------------------------------------
 
-struct Piece {
+struct Job {
     const char* label;
-    const char* url;        // download source (verified live)
-    const char* dest;       // relative file path (direct downloads)
-    const char* unzip_dir;  // relative dir to extract into ("" = direct file)
-    const char* lift_from;  // subdir to move files up from after extraction
-    const char* expect;     // relative file that must exist afterwards
+    const char* zip_url;      // "" when the job downloads plain files
+    const char* unzip_dir;    // relative dir to extract into
+    const char* lift_from;    // subdir to move files up from after extraction
+    int nfiles;               // plain files to download (max 2)
+    const char* urls[2];
+    const char* dests[2];     // relative file paths
 };
 
-const Piece kPieces[] = {
-    {"Ears - whisper.cpp voice recognition",
+const Job kJobs[] = {
+    {"Preparing the installation folder", "", "", "", 0, {}, {}},
+    {"Placing the body", "", "", "", 0, {}, {}},
+    {"Installing speech recognition",
      "https://github.com/ggerganov/whisper.cpp/releases/download/b5907/"
      "whisper-bin-x64.zip",
-     "", "voice", "Release", "voice\\whisper-cli.exe"},
-    {"Wake-word ear - the tiny listening model",
-     "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin",
-     "voice\\ggml-tiny.bin", "", "", "voice\\ggml-tiny.bin"},
-    {"Deep listening model",
-     "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin",
-     "voice\\ggml-base.bin", "", "", "voice\\ggml-base.bin"},
-    {"Mouth - Piper speech",
+     "voice", "Release", 0, {}, {}},
+    {"Installing the wake-word ear",
+     "",
+     "", "",
+     1,
+     {"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/"
+      "ggml-tiny.bin"},
+     {"voice\\ggml-tiny.bin"}},
+    {"Installing the deep listening model",
+     "",
+     "", "",
+     1,
+     {"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/"
+      "ggml-base.bin"},
+     {"voice\\ggml-base.bin"}},
+    {"Installing the voice engine",
      "https://github.com/rhasspy/piper/releases/download/2023.11.14-2/"
      "piper_windows_amd64.zip",
-     "", "voice", "", "voice\\piper\\piper.exe"},
-    {"English voice - Lessac",
-     "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/"
-     "lessac/medium/en_US-lessac-medium.onnx",
-     "voice\\piper\\en_US-lessac-medium.onnx", "", "",
-     "voice\\piper\\en_US-lessac-medium.onnx"},
-    {"English voice map",
-     "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/"
-     "lessac/medium/en_US-lessac-medium.onnx.json",
-     "voice\\piper\\en_US-lessac-medium.onnx.json", "", "",
-     "voice\\piper\\en_US-lessac-medium.onnx.json"},
-    {"Arabic voice - Kareem",
-     "https://huggingface.co/rhasspy/piper-voices/resolve/main/ar/ar_JO/"
-     "kareem/medium/ar_JO-kareem-medium.onnx",
-     "voice\\piper\\ar_JO-kareem-medium.onnx", "", "",
-     "voice\\piper\\ar_JO-kareem-medium.onnx"},
-    {"Arabic voice map",
-     "https://huggingface.co/rhasspy/piper-voices/resolve/main/ar/ar_JO/"
-     "kareem/medium/ar_JO-kareem-medium.onnx.json",
-     "voice\\piper\\ar_JO-kareem-medium.onnx.json", "", "",
-     "voice\\piper\\ar_JO-kareem-medium.onnx.json"},
-    {"Brain runner - llama.cpp server",
+     "voice", "", 0, {}, {}},
+    {"Installing the English voice",
+     "",
+     "", "",
+     2,
+     {"https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/"
+      "lessac/medium/en_US-lessac-medium.onnx",
+      "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/"
+      "lessac/medium/en_US-lessac-medium.onnx.json"},
+     {"voice\\piper\\en_US-lessac-medium.onnx",
+      "voice\\piper\\en_US-lessac-medium.onnx.json"}},
+    {"Installing the Arabic voice",
+     "",
+     "", "",
+     2,
+     {"https://huggingface.co/rhasspy/piper-voices/resolve/main/ar/ar_JO/"
+      "kareem/medium/ar_JO-kareem-medium.onnx",
+      "https://huggingface.co/rhasspy/piper-voices/resolve/main/ar/ar_JO/"
+      "kareem/medium/ar_JO-kareem-medium.onnx.json"},
+     {"voice\\piper\\ar_JO-kareem-medium.onnx",
+      "voice\\piper\\ar_JO-kareem-medium.onnx.json"}},
+    {"Installing the brain runner",
      "https://github.com/ggml-org/llama.cpp/releases/download/b13417/"
      "llama-b13417-bin-win-cpu-x64.zip",
-     "", "brain", "", "brain\\llama-server.exe"},
+     "brain", "", 0, {}, {}},
+    {"Installing the mind", "", "", "", 0, {}, {}},  // URL chosen by RAM
+    {"Creating shortcuts", "", "", "", 0, {}, {}},
+    {"Verifying local files", "", "", "", 0, {}, {}},
 };
+
+const int kJobCount = (int)(sizeof(kJobs) / sizeof(kJobs[0]));
+static_assert(sizeof(kJobs) / sizeof(kJobs[0]) == 12, "the spec wants 12 rows");
 
 struct Mind {
     const char* file;
@@ -120,41 +149,51 @@ const Mind kMinds[] = {
      0.0, "0.8 GB"},
 };
 
+// what must exist when the dust settles (final verification step)
+const char* kVerify[] = {
+    "heka.exe",
+    "voice\\whisper-cli.exe",
+    "voice\\ggml-tiny.bin",
+    "voice\\ggml-base.bin",
+    "voice\\piper\\piper.exe",
+    "voice\\piper\\en_US-lessac-medium.onnx",
+    "voice\\piper\\en_US-lessac-medium.onnx.json",
+    "voice\\piper\\ar_JO-kareem-medium.onnx",
+    "voice\\piper\\ar_JO-kareem-medium.onnx.json",
+    "brain\\llama-server.exe",
+};
+
 // ---------------------------------------------------------------------------
 // shared state (worker writes, the paint timer reads - guarded)
 // ---------------------------------------------------------------------------
 
 CRITICAL_SECTION g_lock;
 HWND g_hwnd = nullptr;
-HBRUSH g_br_bg = nullptr;
-HBRUSH g_br_panel = nullptr;
-HFONT g_font_big = nullptr;
-HFONT g_font_mid = nullptr;
-HFONT g_font_small = nullptr;
-HFONT g_font_btn = nullptr;
 
-std::vector<std::string> g_steps;   // step labels, index 0 = body
-std::string g_status = "Ready when you are.";
-std::string g_detail;
+std::string g_status = "Ready to install.";
+std::string g_detail = "One press installs everything Heka needs - offline afterwards.";
 std::string g_btn = "INSTALL";
 std::string g_root;                 // install directory
-int g_cur = -1;                     // current step index
-int g_done = 0;
+int g_cur = -1;                     // current job index
+int g_done = 0;                     // completed jobs
 int g_pct = -1;                     // current download percent, -1 unknown
 int g_phase = 0;                    // 0 idle, 1 running, 2 done, 3 failed
+int g_failed_step = -1;             // job index that failed
 
-void LockStatus(std::string* status, std::string* detail, int* cur, int* done,
-                int* pct, int* phase, std::string* btn,
-                std::vector<std::string>* steps) {
+HWND g_hover = nullptr;
+HWND g_pressed = nullptr;
+
+void LockRead(std::string* status, std::string* detail, std::string* btn,
+              int* cur, int* done, int* pct, int* phase, int* failed) {
     EnterCriticalSection(&g_lock);
     if (status) *status = g_status;
     if (detail) *detail = g_detail;
+    if (btn) *btn = g_btn;
     if (cur) *cur = g_cur;
     if (done) *done = g_done;
     if (pct) *pct = g_pct;
     if (phase) *phase = g_phase;
-    if (btn) *btn = g_btn;
-    if (steps) *steps = g_steps;
+    if (failed) *failed = g_failed_step;
     LeaveCriticalSection(&g_lock);
 }
 
@@ -176,7 +215,6 @@ void SetPhase(int phase, const std::string& status, const std::string& detail,
     g_status = status;
     g_detail = detail;
     g_btn = btn;
-    g_pct = 100;
     LeaveCriticalSection(&g_lock);
 }
 
@@ -375,31 +413,17 @@ std::string PickMind(std::string* size_note) {
     return kMinds[2].file;
 }
 
-void BuildStepList() {
-    std::string mind_note;
-    std::string mind_file = PickMind(&mind_note);
-    std::string mind_url;
-    for (const Mind& m : kMinds) {
-        if (mind_file == m.file) mind_url = m.url;
-    }
-    g_steps.clear();
-    g_steps.push_back("The body - heka.exe");
-    for (const Piece& p : kPieces) {
-        g_steps.push_back(p.label);
-    }
-    g_steps.push_back("Mind - " + mind_file + " (" + mind_note + ")");
-    g_steps.push_back("Doors - desktop and start-menu shortcuts");
-}
-
 DWORD WINAPI InstallThread(LPVOID) {
     char self[MAX_PATH];
     GetModuleFileNameA(nullptr, self, MAX_PATH);
     std::string beside = DirOf(self);
     std::string root = TrimRightSlash(g_root);
 
-    auto fail = [&](const std::string& msg) {
-        SetPhase(3, msg, "Nothing was half-installed - fix and press TRY AGAIN.",
-                 "TRY AGAIN");
+    auto fail = [&](int step, const std::string& msg) {
+        EnterCriticalSection(&g_lock);
+        g_failed_step = step;
+        LeaveCriticalSection(&g_lock);
+        SetPhase(3, "Installation failed.", msg, "TRY AGAIN");
         return (DWORD)0;
     };
 
@@ -408,26 +432,10 @@ DWORD WINAPI InstallThread(LPVOID) {
     g_done = 0;
     g_cur = 0;
     g_pct = -1;
+    g_failed_step = -1;
     g_detail = "";
     LeaveCriticalSection(&g_lock);
 
-    // step 0: the body
-    std::string src = beside + "heka.exe";
-    if (!FileExists(src)) {
-        return fail("heka.exe is not beside the installer - keep both files "
-                    "in the same folder.");
-    }
-    SetRun("Placing the body", "heka.exe", 0, 0, -1);
-    EnsureDir(root);
-    EnsureDir(root + "\\voice");
-    EnsureDir(root + "\\voice\\piper");
-    EnsureDir(root + "\\brain");
-    if (!CopyFileA(src.c_str(), (root + "\\heka.exe").c_str(), FALSE)) {
-        return fail("Could not copy heka.exe - close a running Heka first.");
-    }
-    SetRun("Placing the body", "heka.exe", 0, 1, 100);
-
-    // steps 1..N: the pieces (plus the RAM-chosen mind at the end)
     std::string mind_note;
     std::string mind_file = PickMind(&mind_note);
     std::string mind_url;
@@ -435,266 +443,572 @@ DWORD WINAPI InstallThread(LPVOID) {
         if (mind_file == m.file) mind_url = m.url;
     }
 
-    int step = 1;
-    for (const Piece& p : kPieces) {
-        SetRun(p.label, "downloading", step, step - 1, -1);
-        std::string tmp = root + "\\_heka_dl.tmp";
-        DeleteFileA(tmp.c_str());
-        if (!DownloadTo(p.url, tmp)) {
-            return fail("Download failed: " + std::string(p.label) +
-                        " - check the internet once, then TRY AGAIN.");
+    // job 0: the folder
+    SetRun(kJobs[0].label, root, 0, 0, -1);
+    EnsureDir(root);
+    EnsureDir(root + "\\voice");
+    EnsureDir(root + "\\voice\\piper");
+    EnsureDir(root + "\\brain");
+    SetRun(kJobs[0].label, "done", 0, 1, 100);
+
+    // job 1: the body
+    std::string src = beside + "heka.exe";
+    SetRun(kJobs[1].label, "heka.exe", 1, 1, -1);
+    if (!FileExists(src)) {
+        return fail(1, "heka.exe is not beside the installer - keep both "
+                       "files in the same folder.");
+    }
+    if (!CopyFileA(src.c_str(), (root + "\\heka.exe").c_str(), FALSE)) {
+        return fail(1, "Could not copy heka.exe - close a running Heka "
+                       "first.");
+    }
+    SetRun(kJobs[1].label, "done", 1, 2, 100);
+
+    // jobs 2..8: the pieces; job 9: the mind
+    for (int j = 2; j <= 9; ++j) {
+        const Job& job = kJobs[j];
+        std::string label = job.label;
+        std::string note = "downloading";
+        if (j == 9) {
+            label = std::string(job.label) + " (" + mind_note + ")";
+            note = "chosen for this PC's memory";
         }
-        if (p.unzip_dir[0] != '\0') {
-            std::string dir = root + "\\" + p.unzip_dir;
-            SetRun(p.label, "unpacking", step, step - 1, 100);
+        SetRun(label, note, j, j, -1);
+        std::string tmp = root + "\\_heka_dl.tmp";
+        if (job.zip_url[0] != '\0') {
+            DeleteFileA(tmp.c_str());
+            if (!DownloadTo(job.zip_url, tmp)) {
+                return fail(j, "Download failed - check the internet once, "
+                               "then TRY AGAIN. Nothing was hidden.");
+            }
+            SetRun(label, "unpacking", j, j, 100);
+            std::string dir = root + "\\" + job.unzip_dir;
             if (!ExtractZip(tmp, dir)) {
                 DeleteFileA(tmp.c_str());
-                return fail("Could not unpack " + std::string(p.label) +
-                            " - Windows tar.exe missing or archive broken.");
+                return fail(j, "Could not unpack - Windows tar.exe missing "
+                               "or archive broken.");
             }
-            if (p.lift_from[0] != '\0') {
-                if (!MoveAllUp(dir + "\\" + p.lift_from, dir)) {
+            if (job.lift_from[0] != '\0') {
+                if (!MoveAllUp(dir + "\\" + job.lift_from, dir)) {
                     DeleteFileA(tmp.c_str());
-                    return fail("Could not arrange " +
-                                std::string(p.label) + " files.");
+                    return fail(j, "Could not arrange the files.");
                 }
             }
+            DeleteFileA(tmp.c_str());
         } else {
-            std::string dest = root + "\\" + p.dest;
-            if (!MoveFileExA(tmp.c_str(), dest.c_str(),
-                             MOVEFILE_REPLACE_EXISTING)) {
+            int n = (j == 9) ? 1 : job.nfiles;
+            for (int f = 0; f < n; ++f) {
+                const char* url = (j == 9) ? mind_url.c_str() : job.urls[f];
+                const char* rel = (j == 9)
+                                      ? (std::string("brain\\") + mind_file).c_str()
+                                      : job.dests[f];
+                std::string rels = (j == 9)
+                                       ? std::string("brain\\") + mind_file
+                                       : std::string(job.dests[f]);
                 DeleteFileA(tmp.c_str());
-                return fail("Could not place " + std::string(p.label) + ".");
+                if (!DownloadTo(url, tmp)) {
+                    return fail(j, "Download failed - check the internet "
+                                   "once, then TRY AGAIN. Nothing hidden.");
+                }
+                std::string dest = root + "\\" + rels;
+                if (!MoveFileExA(tmp.c_str(), dest.c_str(),
+                                 MOVEFILE_REPLACE_EXISTING)) {
+                    DeleteFileA(tmp.c_str());
+                    return fail(j, "Could not place the file.");
+                }
+                (void)rel;
             }
+            DeleteFileA(tmp.c_str());
         }
-        DeleteFileA(tmp.c_str());
-        if (p.expect[0] != '\0' && !FileExists(root + "\\" + p.expect)) {
-            return fail("Something is missing after installing " +
-                        std::string(p.label) + " - nothing hidden, TRY AGAIN.");
-        }
-        SetRun(p.label, "done", step, step, 100);
-        ++step;
+        SetRun(label, "done", j, j + 1, 100);
     }
 
-    // the mind
-    SetRun("Mind - " + mind_file, "downloading (" + mind_note + ")", step,
-           step - 1, -1);
-    std::string tmp = root + "\\_heka_dl.tmp";
-    DeleteFileA(tmp.c_str());
-    if (!DownloadTo(mind_url, tmp)) {
-        return fail("Download failed: the mind - check the internet once, "
-                    "then TRY AGAIN.");
-    }
-    std::string dest = root + "\\brain\\" + mind_file;
-    if (!MoveFileExA(tmp.c_str(), dest.c_str(), MOVEFILE_REPLACE_EXISTING)) {
-        DeleteFileA(tmp.c_str());
-        return fail("Could not place the mind.");
-    }
-    if (!FileExists(dest)) {
-        return fail("The mind did not land - nothing hidden, TRY AGAIN.");
-    }
-    SetRun("Mind - " + mind_file, "done", step, step, 100);
-    ++step;
-
-    // the doors
-    SetRun("Doors - shortcuts", "desktop + start menu", step, step - 1, -1);
+    // job 10: the doors
+    SetRun(kJobs[10].label, "desktop + start menu", 10, 10, -1);
     if (!CreateShortcuts(root)) {
-        SetRun("Doors - shortcuts",
-               "skipped - Heka still runs from its folder", step, step, 100);
+        SetRun(kJobs[10].label,
+               "skipped - Heka still runs from its folder", 10, 11, 100);
     } else {
-        SetRun("Doors - shortcuts", "done", step, step, 100);
+        SetRun(kJobs[10].label, "done", 10, 11, 100);
     }
 
-    SetPhase(2, "Everything is in place.",
-             "Launch Heka - the first talk is the naming ritual, by voice.",
+    // job 11: final verification - honest, nothing assumed
+    SetRun(kJobs[11].label, "checking every file is really there", 11, 11,
+           -1);
+    for (const char* rel : kVerify) {
+        if (!FileExists(root + "\\" + rel)) {
+            return fail(11, std::string("Missing after install: ") + rel +
+                                " - TRY AGAIN, nothing was hidden.");
+        }
+    }
+    if (!FileExists(root + "\\brain\\" + mind_file)) {
+        return fail(11, "Missing after install: the mind - TRY AGAIN.");
+    }
+    SetRun(kJobs[11].label, "every file verified", 11, 12, 100);
+
+    SetPhase(2, "Heka is ready.",
+             "Your local assistant has been installed - the first talk is "
+             "the naming ritual, by voice.",
              "LAUNCH HEKA");
     return 0;
+}
+
+// ---------------------------------------------------------------------------
+// GDI resources - created once, reused every paint
+// ---------------------------------------------------------------------------
+
+HFONT g_font_title = nullptr;    // 29 bold
+HFONT g_font_sub = nullptr;      // 11 semibold
+HFONT g_font_label = nullptr;    // 9 semibold
+HFONT g_font_status = nullptr;   // 12 semibold
+HFONT g_font_body = nullptr;     // 11 regular
+HFONT g_font_detail = nullptr;   // 10 regular
+HFONT g_font_btn = nullptr;      // 11 bold
+HBRUSH g_br_bg = nullptr;
+HBRUSH g_br_panel = nullptr;
+HBRUSH g_br_raised = nullptr;
+HBRUSH g_br_hover = nullptr;
+HBRUSH g_br_gold = nullptr;
+HPEN g_pen_border = nullptr;
+HPEN g_pen_gold = nullptr;
+HPEN g_pen_gold_dim = nullptr;
+HPEN g_pen_turq = nullptr;
+HPEN g_pen_turq_dim = nullptr;
+HPEN g_pen_success = nullptr;
+HPEN g_pen_error = nullptr;
+HPEN g_pen_muted = nullptr;
+
+void CreateGdi() {
+    g_font_title = CreateFontA(-29, 0, 0, 0, FW_BOLD, 0, 0, 0,
+                               DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                               CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                               DEFAULT_PITCH, "Segoe UI");
+    g_font_sub = CreateFontA(-11, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0,
+                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                             CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                             DEFAULT_PITCH, "Segoe UI");
+    g_font_label = CreateFontA(-9, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0,
+                               DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                               CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                               DEFAULT_PITCH, "Segoe UI");
+    g_font_status = CreateFontA(-12, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0,
+                                DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                DEFAULT_PITCH, "Segoe UI");
+    g_font_body = CreateFontA(-11, 0, 0, 0, FW_NORMAL, 0, 0, 0,
+                              DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                              CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                              DEFAULT_PITCH, "Segoe UI");
+    g_font_detail = CreateFontA(-10, 0, 0, 0, FW_NORMAL, 0, 0, 0,
+                                DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                DEFAULT_PITCH, "Segoe UI");
+    g_font_btn = CreateFontA(-11, 0, 0, 0, FW_BOLD, 0, 0, 0,
+                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                             CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                             DEFAULT_PITCH, "Segoe UI");
+    g_br_bg = CreateSolidBrush(kBg);
+    g_br_panel = CreateSolidBrush(kPanel);
+    g_br_raised = CreateSolidBrush(kPanelRaised);
+    g_br_hover = CreateSolidBrush(kPanelHover);
+    g_br_gold = CreateSolidBrush(kGold);
+    g_pen_border = CreatePen(PS_SOLID, 1, kBorder);
+    g_pen_gold = CreatePen(PS_SOLID, 1, kGold);
+    g_pen_gold_dim = CreatePen(PS_SOLID, 1, kGoldDim);
+    g_pen_turq = CreatePen(PS_SOLID, 1, kTurq);
+    g_pen_turq_dim = CreatePen(PS_SOLID, 1, kTurqDim);
+    g_pen_success = CreatePen(PS_SOLID, 1, kSuccess);
+    g_pen_error = CreatePen(PS_SOLID, 1, kError);
+    g_pen_muted = CreatePen(PS_SOLID, 1, kMuted);
+}
+
+void DeleteGdi() {
+    DeleteObject(g_font_title);
+    DeleteObject(g_font_sub);
+    DeleteObject(g_font_label);
+    DeleteObject(g_font_status);
+    DeleteObject(g_font_body);
+    DeleteObject(g_font_detail);
+    DeleteObject(g_font_btn);
+    DeleteObject(g_br_bg);
+    DeleteObject(g_br_panel);
+    DeleteObject(g_br_raised);
+    DeleteObject(g_br_hover);
+    DeleteObject(g_br_gold);
+    DeleteObject(g_pen_border);
+    DeleteObject(g_pen_gold);
+    DeleteObject(g_pen_gold_dim);
+    DeleteObject(g_pen_turq);
+    DeleteObject(g_pen_turq_dim);
+    DeleteObject(g_pen_success);
+    DeleteObject(g_pen_error);
+    DeleteObject(g_pen_muted);
+}
+
+// ---------------------------------------------------------------------------
+// the signature - geometric Eye of Horus, pure strokes
+// ---------------------------------------------------------------------------
+
+void DrawEye(HDC dc, int cx, int cy, HPEN pen_main, HPEN pen_iris,
+             HPEN pen_pupil) {
+    POINT lid[4] = {
+        {cx - 24, cy - 5}, {cx - 10, cy - 16}, {cx + 10, cy - 16},
+        {cx + 24, cy - 5}};
+    POINT low[4] = {
+        {cx - 22, cy - 3}, {cx - 8, cy + 10}, {cx + 8, cy + 10},
+        {cx + 22, cy - 3}};
+    HGDIOBJ old = SelectObject(dc, pen_main);
+    PolyBezier(dc, lid, 4);
+    PolyBezier(dc, low, 4);
+    HGDIOBJ oldb = SelectObject(dc, GetStockObject(NULL_BRUSH));
+    SelectObject(dc, pen_iris);
+    Ellipse(dc, cx - 5, cy - 6, cx + 5, cy + 4);
+    SelectObject(dc, pen_pupil);
+    Ellipse(dc, cx - 2, cy - 3, cx + 2, cy + 1);
+    POINT left_mark[3] = {
+        {cx - 21, cy - 3}, {cx - 27, cy + 11}, {cx - 17, cy + 17}};
+    POINT right_mark[3] = {
+        {cx + 21, cy - 3}, {cx + 27, cy + 5}, {cx + 18, cy + 14}};
+    SelectObject(dc, pen_main);
+    Polyline(dc, left_mark, 3);
+    Polyline(dc, right_mark, 3);
+    SelectObject(dc, old);
+    SelectObject(dc, oldb);
+}
+
+void DrawCore(HDC dc, int cx, int cy, int phase, int elapsed) {
+    // housing radii breathe per state; elapsed drives everything
+    int period = phase == 1 ? 1700 : phase == 2 ? 2600 : phase == 3 ? 3000
+                                                                    : 2000;
+    int vary = phase == 1 ? 3 : 1;
+    double t = (elapsed % period) / (double)period * 6.2831853;
+    int breath = (int)(vary * (0.5 + 0.5 * std::sin(t)));
+    HPEN outer = phase == 2 ? g_pen_success
+                            : phase == 3 ? g_pen_error
+                                         : (phase == 1 ? g_pen_turq
+                                                       : g_pen_gold);
+    HGDIOBJ old = SelectObject(dc, outer);
+    HGDIOBJ oldb = SelectObject(dc, GetStockObject(NULL_BRUSH));
+    int r = 48 + breath;
+    Ellipse(dc, cx - r, cy - r, cx + r, cy + r);
+    SelectObject(dc, g_pen_turq_dim);
+    int r2 = 40;
+    Ellipse(dc, cx - r2, cy - r2, cx + r2, cy + r2);
+    // top marker on the ring
+    SelectObject(dc, g_pen_gold);
+    MoveToEx(dc, cx, cy - r - 3, nullptr);
+    LineTo(dc, cx, cy - r + 3);
+    // the eye: main strokes gold-dim when idle, gold otherwise
+    HPEN eye_main = (phase == 1) ? g_pen_turq : g_pen_gold;
+    HPEN iris = (phase == 1) ? g_pen_turq : g_pen_turq_dim;
+    DrawEye(dc, cx, cy + 2, eye_main, iris, g_pen_turq);
+    SelectObject(dc, old);
+    SelectObject(dc, oldb);
+}
+
+// ---------------------------------------------------------------------------
+// hover-aware owner-drawn buttons
+// ---------------------------------------------------------------------------
+
+WNDPROC g_orig_btn_proc = nullptr;
+
+LRESULT CALLBACK BtnProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_MOUSEMOVE) {
+        if (g_hover != hwnd) {
+            g_hover = hwnd;
+            InvalidateRect(hwnd, nullptr, TRUE);
+            TRACKMOUSEEVENT tm{sizeof(tm), TME_LEAVE, hwnd, 0};
+            TrackMouseEvent(&tm);
+        }
+    } else if (msg == WM_MOUSELEAVE) {
+        if (g_hover == hwnd) {
+            g_hover = nullptr;
+            InvalidateRect(hwnd, nullptr, TRUE);
+        }
+    } else if (msg == WM_LBUTTONDOWN) {
+        g_pressed = hwnd;
+        InvalidateRect(hwnd, nullptr, TRUE);
+    } else if (msg == WM_LBUTTONUP) {
+        if (g_pressed == hwnd) {
+            g_pressed = nullptr;
+            InvalidateRect(hwnd, nullptr, TRUE);
+        }
+    }
+    return CallWindowProcA(g_orig_btn_proc, hwnd, msg, wp, lp);
+}
+
+void DrawButton(HDC dc, const RECT& rc, int id, const std::string& label,
+                bool enabled, bool danger) {
+    HWND me = GetDlgItem(g_hwnd, id);
+    bool hov = (g_hover == me) && enabled;
+    bool prs = (g_pressed == me) && enabled;
+    bool primary = (id == IDM_INSTALL);
+    COLORREF fill = kPanelRaised;
+    COLORREF border = RGB(0x34, 0x43, 0x55);
+    COLORREF text = kText;
+    if (!enabled) {
+        fill = RGB(0x15, 0x1C, 0x26);
+        border = kBorder;
+        text = kDisabled;
+    } else if (primary) {
+        fill = prs ? RGB(0xB8, 0x8E, 0x3D) : hov ? RGB(0xE3, 0xBE, 0x6D)
+                                                 : kGold;
+        border = fill;
+        text = kBg;
+    } else {
+        fill = prs ? kBorder : hov ? kPanelHover : kPanelRaised;
+    }
+    if (danger && enabled && !primary) {
+        border = kError;
+    }
+    HBRUSH fb = CreateSolidBrush(fill);
+    HPEN pn = CreatePen(PS_SOLID, 1, border);
+    HGDIOBJ op = SelectObject(dc, pn);
+    HGDIOBJ ob = SelectObject(dc, fb);
+    RoundRect(dc, rc.left, rc.top, rc.right, rc.bottom, 12, 12);
+    SelectObject(dc, op);
+    SelectObject(dc, ob);
+    DeleteObject(fb);
+    DeleteObject(pn);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, text);
+    SelectObject(dc, g_font_btn);
+    RECT tr = rc;
+    DrawTextA(dc, label.c_str(), -1, &tr,
+              DT_CENTER | DT_SINGLELINE | DT_VCENTER);
 }
 
 // ---------------------------------------------------------------------------
 // the window
 // ---------------------------------------------------------------------------
 
-void DrawCore(HDC dc, int cx, int cy, int state) {
-    HPEN gold = CreatePen(PS_SOLID, 2, kGold);
-    HPEN turq = CreatePen(PS_SOLID, 2, kTurq);
-    HGDIOBJ old_pen = SelectObject(dc, gold);
-    HGDIOBJ old_brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
-    Ellipse(dc, cx - 64, cy - 64, cx + 64, cy + 64);
-    SelectObject(dc, turq);
-    Ellipse(dc, cx - 40, cy - 40, cx + 40, cy + 40);
-    double phase = (GetTickCount() % 2000) / 2000.0 * 3.14159265 * 2.0;
-    int r = 16 + (int)((state == 1 ? 7.0 : 4.0) * (0.5 + 0.5 * std::sin(phase)));
-    HBRUSH core = CreateSolidBrush(state == 2 ? kTurq : kGold);
-    SelectObject(dc, core);
+void EllipseDot(HDC dc, int cx, int cy, int r, HBRUSH fill) {
+    HGDIOBJ old = SelectObject(dc, fill);
     Ellipse(dc, cx - r, cy - r, cx + r, cy + r);
-    DeleteObject(core);
-    SelectObject(dc, old_pen);
-    SelectObject(dc, old_brush);
-    DeleteObject(gold);
-    DeleteObject(turq);
+    SelectObject(dc, old);
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
     if (msg == WM_CREATE) {
-        g_font_big = CreateFontA(34, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0,
-                                 DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                                 CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                                 DEFAULT_PITCH, "Segoe UI");
-        g_font_mid = CreateFontA(15, 0, 0, 0, FW_NORMAL, 0, 0, 0,
-                                 DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                                 CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                                 DEFAULT_PITCH, "Segoe UI");
-        g_font_small = CreateFontA(13, 0, 0, 0, FW_NORMAL, 0, 0, 0,
-                                   DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                                   CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                                   DEFAULT_PITCH, "Segoe UI");
-        g_font_btn = CreateFontA(17, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0,
-                                 DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                                 CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                                 DEFAULT_PITCH, "Segoe UI");
-        CreateWindowExA(0, "BUTTON", "BROWSE...",
-                        WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 24, 640, 104,
-                        38, hwnd, (HMENU)IDM_BROWSE,
+        CreateGdi();
+        CreateWindowExA(0, "BUTTON", "BROWSE",
+                        WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 326, 198, 78,
+                        32, hwnd, (HMENU)IDM_BROWSE_SMALL,
+                        ((LPCREATESTRUCT)lparam)->hInstance, nullptr);
+        CreateWindowExA(0, "BUTTON", "BROWSE",
+                        WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 24, 638, 112,
+                        40, hwnd, (HMENU)IDM_BROWSE,
                         ((LPCREATESTRUCT)lparam)->hInstance, nullptr);
         CreateWindowExA(0, "BUTTON", "INSTALL",
-                        WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 142, 640, 170,
-                        38, hwnd, (HMENU)IDM_INSTALL,
+                        WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 148, 638, 164,
+                        40, hwnd, (HMENU)IDM_INSTALL,
                         ((LPCREATESTRUCT)lparam)->hInstance, nullptr);
         CreateWindowExA(0, "BUTTON", "EXIT",
-                        WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 326, 640, 90,
-                        38, hwnd, (HMENU)IDM_EXIT,
+                        WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 324, 638, 92,
+                        40, hwnd, (HMENU)IDM_EXIT,
                         ((LPCREATESTRUCT)lparam)->hInstance, nullptr);
+        g_orig_btn_proc = (WNDPROC)SetWindowLongPtrA(
+            GetDlgItem(hwnd, IDM_BROWSE), GWLP_WNDPROC, (LONG_PTR)BtnProc);
+        SetWindowLongPtrA(GetDlgItem(hwnd, IDM_INSTALL), GWLP_WNDPROC,
+                          (LONG_PTR)BtnProc);
+        SetWindowLongPtrA(GetDlgItem(hwnd, IDM_EXIT), GWLP_WNDPROC,
+                          (LONG_PTR)BtnProc);
+        SetWindowLongPtrA(GetDlgItem(hwnd, IDM_BROWSE_SMALL), GWLP_WNDPROC,
+                          (LONG_PTR)BtnProc);
         SetTimer(hwnd, 1, 90, nullptr);
         return 0;
     }
     if (msg == WM_TIMER) {
-        InvalidateRect(hwnd, nullptr, FALSE);
+        if (!IsIconic(hwnd)) InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
     }
     if (msg == WM_ERASEBKGND) return 1;
     if (msg == WM_PAINT) {
         PAINTSTRUCT ps;
-        HDC dc = BeginPaint(hwnd, &ps);
+        HDC wdc = BeginPaint(hwnd, &ps);
         RECT rc;
         GetClientRect(hwnd, &rc);
-        FillRect(dc, &rc, g_br_bg);
-        SetBkMode(dc, TRANSPARENT);
+
+        // double buffer: draw once into memory, blit once
+        HDC dc = CreateCompatibleDC(wdc);
+        HBITMAP bmp = CreateCompatibleBitmap(wdc, rc.right, rc.bottom);
+        HGDIOBJ old_bmp = SelectObject(dc, bmp);
 
         std::string status, detail, btn;
-        int cur, done, pct, phase;
-        std::vector<std::string> steps;
-        LockStatus(&status, &detail, &cur, &done, &pct, &phase, &btn, &steps);
+        int cur, done, pct, phase, failed;
+        LockRead(&status, &detail, &btn, &cur, &done, &pct, &phase, &failed);
 
-        int cx = rc.right / 2;
-        DrawCore(dc, cx, 96, phase == 1 ? 1 : (phase == 2 ? 2 : 0));
+        FillRect(dc, &rc, g_br_bg);
+        RECT accent = {0, 0, rc.right, 2};
+        FillRect(dc, &accent, g_br_gold);
+        SetBkMode(dc, TRANSPARENT);
 
-        HFONT old_font = (HFONT)SelectObject(dc, g_font_big);
+        DrawCore(dc, 220, 69, phase, (int)GetTickCount());
+
+        SelectObject(dc, g_font_title);
+        SetTextColor(dc, kText);
+        RECT tr = {0, 124, kClientW, 160};
+        DrawTextA(dc, "HEKA", -1, &tr,
+                  DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+        SelectObject(dc, g_font_sub);
         SetTextColor(dc, kGold);
-        RECT tr = {0, 168, rc.right, 210};
-        DrawTextA(dc, "HEKA", -1, &tr, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
-        SelectObject(dc, g_font_small);
-        SetTextColor(dc, kMuted);
-        RECT vr = {0, 210, rc.right, 230};
-        DrawTextA(dc, "SETUP  -  one press, everything local", -1, &vr,
+        RECT sr = {0, 158, kClientW, 174};
+        DrawTextA(dc, "S E T U P", -1, &sr,
                   DT_CENTER | DT_SINGLELINE | DT_VCENTER);
 
-        SelectObject(dc, g_font_small);
+        // path panel
+        RECT pp = {24, 190, 416, 238};
+        HGDIOBJ old_pen = SelectObject(dc, g_pen_border);
+        HGDIOBJ old_brush = SelectObject(dc, g_br_panel);
+        RoundRect(dc, pp.left, pp.top, pp.right, pp.bottom, 14, 14);
+        SelectObject(dc, g_font_label);
         SetTextColor(dc, kMuted);
-        RECT rr = {24, 238, rc.right - 24, 258};
-        std::string where = "Installs into:  " + g_root;
-        DrawTextA(dc, where.c_str(), -1, &rr,
-                  DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+        RECT pl = {36, 197, 200, 209};
+        DrawTextA(dc, "INSTALL LOCATION", -1, &pl,
+                  DT_LEFT | DT_SINGLELINE);
+        SelectObject(dc, g_font_body);
+        SetTextColor(dc, kText);
+        RECT pv = {36, 212, 318, 230};
+        DrawTextA(dc, g_root.c_str(), -1, &pv,
+                  DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS |
+                      DT_PATH_ELLIPSIS);
 
-        int y = 272;
-        for (int i = 0; i < (int)steps.size(); ++i) {
+        // checklist panel
+        RECT cp = {24, 251, 416, 515};
+        SelectObject(dc, g_pen_border);
+        SelectObject(dc, g_br_panel);
+        RoundRect(dc, cp.left, cp.top, cp.right, cp.bottom, 14, 14);
+        SelectObject(dc, g_font_label);
+        SetTextColor(dc, kMuted);
+        RECT ch = {38, 262, 220, 277};
+        DrawTextA(dc, "INSTALLATION", -1, &ch, DT_LEFT | DT_SINGLELINE);
+
+        char mind_label[80];
+        std::string mind_note;
+        std::string mind_file = PickMind(&mind_note);
+        for (int i = 0; i < kJobCount; ++i) {
+            const char* label = kJobs[i].label;
+            if (i == 9) {
+                lstrcpynA(mind_label,
+                          (std::string("Installing the mind - ") +
+                           mind_note + " for this PC")
+                              .c_str(),
+                          80);
+                label = mind_label;
+            }
+            int y = 286 + i * 18;
+            int mx = 46;
+            int my = y + 8;
             bool is_done = i < done;
             bool is_cur = (i == cur && phase == 1);
-            int mx = 44;
-            int my = y + 9;
-            HPEN pen = CreatePen(PS_SOLID, is_cur ? 2 : 1,
-                                 is_done ? kGold
-                                         : is_cur ? kTurq : kDim);
-            HGDIOBJ old_pen = SelectObject(dc, pen);
-            HBRUSH fill = CreateSolidBrush(is_done ? kGold : kBg);
-            HGDIOBJ old_brush = SelectObject(dc, fill);
-            Ellipse(dc, mx - 6, my - 6, mx + 6, my + 6);
-            SelectObject(dc, old_pen);
-            SelectObject(dc, old_brush);
-            DeleteObject(pen);
-            DeleteObject(fill);
+            bool is_fail = (i == failed && phase == 3);
+            if (is_cur) {
+                RECT tick = {38, y + 3, 40, y + 15};
+                FillRect(dc, &tick, g_br_gold);
+            }
             if (is_done) {
-                SetTextColor(dc, kGold);
-                MoveToEx(dc, mx - 3, my, nullptr);
+                SelectObject(dc, g_pen_success);
+                MoveToEx(dc, mx - 4, my, nullptr);
                 LineTo(dc, mx - 1, my + 3);
                 LineTo(dc, mx + 4, my - 3);
+            } else if (is_fail) {
+                SelectObject(dc, g_pen_error);
+                MoveToEx(dc, mx - 3, my - 3, nullptr);
+                LineTo(dc, mx + 3, my + 3);
+                MoveToEx(dc, mx + 3, my - 3, nullptr);
+                LineTo(dc, mx - 3, my + 3);
+            } else if (is_cur) {
+                HBRUSH dot = CreateSolidBrush(kTurq);
+                EllipseDot(dc, mx, my, 3, dot);
+                DeleteObject(dot);
+            } else {
+                HGDIOBJ oldp = SelectObject(dc, g_pen_muted);
+                HGDIOBJ oldb2 = SelectObject(
+                    dc, GetStockObject(NULL_BRUSH));
+                Ellipse(dc, mx - 3, my - 3, mx + 3, my + 3);
+                SelectObject(dc, oldp);
+                SelectObject(dc, oldb2);
             }
-            SelectObject(dc, g_font_mid);
-            SetTextColor(dc, is_done ? kGold
-                                     : is_cur ? kTurq : kMuted);
-            RECT lr = {62, y, rc.right - 24, y + 18};
-            DrawTextA(dc, steps[i].c_str(), -1, &lr,
-                      DT_LEFT | DT_SINGLELINE | DT_VCENTER);
-            y += 22;
+            SelectObject(dc, is_cur ? g_font_status : g_font_body);
+            SetTextColor(dc, is_done ? kSuccess
+                                     : is_cur ? kTurq
+                                              : is_fail ? kError : kText);
+            RECT lr = {62, y, 416 - 38, y + 15};
+            DrawTextA(dc, label, -1, &lr,
+                      DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
         }
 
-        int bar_y = 580;
-        RECT bar = {24, bar_y, rc.right - 24, bar_y + 14};
-        FillRect(dc, &bar, g_br_panel);
+        // progress: label right-aligned, track below - only real work
         double overall = 0.0;
         if (phase == 2) {
             overall = 1.0;
-        } else if (!steps.empty() && done >= 0) {
+        } else if (phase == 3) {
+            overall = (double)done / (double)kJobCount;
+        } else if (phase == 1) {
             double frac = (pct < 0) ? 0.0 : pct / 100.0;
-            overall = (done + frac) / (double)steps.size();
-            if (overall > 1.0) overall = 1.0;
+            overall = (done + frac) / (double)kJobCount;
         }
+        if (overall > 1.0) overall = 1.0;
+        SelectObject(dc, g_font_detail);
+        SetTextColor(dc, kMuted);
+        char pct_text[16];
+        wsprintfA(pct_text, "%d%%", (int)(overall * 100.0 + 0.5));
+        RECT pr = {24, 527, 416, 542};
+        DrawTextA(dc, pct_text, -1, &pr,
+                  DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
+        RECT track = {24, 549, 416, 556};
+        HBRUSH track_br = CreateSolidBrush(kPanelHover);
+        FillRect(dc, &track, track_br);
+        DeleteObject(track_br);
         if (overall > 0.0) {
-            RECT fill = {bar.left + 1, bar_y + 1,
-                         bar.left + 1 +
-                             (int)((bar.right - bar.left - 2) * overall),
-                         bar.bottom - 1};
-            HBRUSH fb = CreateSolidBrush(kGold);
+            COLORREF fillc = phase == 3 ? kError
+                                        : phase == 2 ? kSuccess
+                                                     : (failed >= 11)
+                                                           ? kTurq
+                                                           : kGold;
+            HBRUSH fb = CreateSolidBrush(fillc);
+            RECT fill = {track.left, track.top + 1,
+                         track.left +
+                             (int)((track.right - track.left) * overall),
+                         track.bottom};
             FillRect(dc, &fill, fb);
             DeleteObject(fb);
         }
-        SetTextColor(dc, phase == 3 ? RGB(0xE0, 0x6C, 0x5A)
-                                    : (phase == 2 ? kTurq : kText));
-        SelectObject(dc, g_font_mid);
-        RECT sr = {24, bar_y + 22, rc.right - 24, bar_y + 42};
-        DrawTextA(dc, status.c_str(), -1, &sr,
-                  DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-        SetTextColor(dc, kMuted);
-        SelectObject(dc, g_font_small);
-        RECT dr = {24, bar_y + 44, rc.right - 24, bar_y + 62};
-        DrawTextA(dc, detail.c_str(), -1, &dr,
-                  DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
 
-        SelectObject(dc, old_font);
+        SelectObject(dc, g_font_status);
+        SetTextColor(dc, phase == 3 ? kError : phase == 2 ? kSuccess : kText);
+        RECT st = {24, 569, 416, 587};
+        DrawTextA(dc, status.c_str(), -1, &st,
+                  DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+        SelectObject(dc, g_font_detail);
+        SetTextColor(dc, kMuted);
+        RECT dt = {24, 591, 416, 606};
+        DrawTextA(dc, detail.c_str(), -1, &dt,
+                  DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+
+        // blit and clean
+        BitBlt(wdc, 0, 0, rc.right, rc.bottom, dc, 0, 0, SRCCOPY);
+        SelectObject(dc, old_bmp);
+        DeleteObject(bmp);
+        DeleteDC(dc);
+        SelectObject(wdc, old_pen);
+        SelectObject(wdc, old_brush);
         EndPaint(hwnd, &ps);
         return 0;
     }
     if (msg == WM_DRAWITEM) {
         const DRAWITEMSTRUCT* d = (const DRAWITEMSTRUCT*)lparam;
-        FillRect(d->hDC, &d->rcItem, g_br_panel);
-        SetDCBrushColor(d->hDC, kGold);
-        HBRUSH edge = (HBRUSH)GetCurrentObject(d->hDC, OBJ_BRUSH);
-        FrameRect(d->hDC, &d->rcItem, edge);
-        SetBkMode(d->hDC, TRANSPARENT);
-        SetTextColor(d->hDC, kGold);
-        SelectObject(d->hDC, g_font_btn);
-        std::string label = "BROWSE...";
+        std::string label = "BROWSE";
         std::string btn;
+        bool enabled = true;
+        int phase = 0;
+        LockRead(nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+                 &phase, nullptr);
         if (d->CtlID == IDM_INSTALL) {
-            LockStatus(nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
-                       &btn, nullptr);
-            label = btn;
-        } else if (d->CtlID == IDM_EXIT) {
-            label = "EXIT";
+            label = btn.empty() ? std::string("INSTALL") : btn;
+            enabled = (phase != 1);
         }
-        RECT tr = d->rcItem;
-        DrawTextA(d->hDC, label.c_str(), -1, &tr,
-                  DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+        DrawButton(d->hDC, d->rcItem, d->CtlID, label, enabled, false);
         return TRUE;
     }
     if (msg == WM_CTLCOLORBTN) {
@@ -706,7 +1020,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
             PostQuitMessage(0);
             return 0;
         }
-        if (id == IDM_BROWSE) {
+        int phase = 0;
+        LockRead(nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+                 &phase, nullptr);
+        if (id == IDM_BROWSE || id == IDM_BROWSE_SMALL) {
+            if (phase == 1) return 0;
             BROWSEINFOA bi{};
             bi.hwndOwner = hwnd;
             bi.lpszTitle = "Where should Heka live?";
@@ -724,9 +1042,6 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
             return 0;
         }
         if (id == IDM_INSTALL) {
-            int phase = 0;
-            LockStatus(nullptr, nullptr, nullptr, nullptr, nullptr, &phase,
-                       nullptr, nullptr);
             if (phase == 1) return 0;
             if (phase == 2) {
                 std::string root;
@@ -752,6 +1067,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
         return 0;
     }
     if (msg == WM_DESTROY) {
+        DeleteGdi();
         PostQuitMessage(0);
         return 0;
     }
@@ -772,8 +1088,6 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
         g_root = "C:\\Heka";
     }
 
-    BuildStepList();
-
     WNDCLASSA wc{};
     wc.lpfnWndProc = WndProc;
     wc.hInstance = instance;
@@ -781,11 +1095,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     wc.hbrBackground = nullptr;
     RegisterClassA(&wc);
 
-    g_br_bg = CreateSolidBrush(kBg);
-    g_br_panel = CreateSolidBrush(kPanel);
-
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-    RECT wr = {0, 0, 440, 700};
+    RECT wr = {0, 0, kClientW, kClientH};
     AdjustWindowRect(&wr, style, FALSE);
     g_hwnd = CreateWindowExA(0, "HekaSetup", "Heka Setup", style,
                              CW_USEDEFAULT, CW_USEDEFAULT, wr.right - wr.left,

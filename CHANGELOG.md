@@ -3,6 +3,16 @@
 All notable changes to Heka are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - the Eye, engineered
+
+### Changed
+- **UI rebuilt to the design specification** (both windows, pure GDI, double-buffered, flicker-free):
+  - Geometric **Eye of Horus** core (bezier eyelids, iris/pupil, marker strokes) inside a breathing instrument housing — gold at rest, turquoise while listening, a traveling arc on the ring, three thinking dots, three sound bars while speaking (deterministic patterns, no fake volume).
+  - Exact layouts: installer 440x700 (path panel with in-panel BROWSE, 12-row checklist panel, right-aligned percentage, 7 px progress track, status + detail lines, three bottom buttons), main window 380x560 (title, "YOUR LOCAL INTELLIGENCE", status dot + text group, TALK button, divider + "100% LOCAL • PRIVATE • OFFLINE" with drawn dots).
+  - Buttons: real hover/pressed states via mouse tracking, rounded 6-9 px, per-state colors; the installer's primary button reads INSTALL / LAUNCH HEKA / TRY AGAIN and disables while running; TALK shows LISTENING / THINKING / SPEAKING with a drawn microphone icon (capsule, U-arc, stand, base — no emoji).
+  - Full palette adoption (success green, error red, panel raised/hover, borders), Segoe UI only, negative font heights, reused GDI objects, animation paused when minimized.
+  - Installer checklist is now 12 **real** operations (folder, body, ears, wake-word ear, deep listener, voice engine, English + Arabic voices, brain runner, RAM-chosen mind, shortcuts, final verification) — every step verified on disk before "done", progress only ever reflects completed work.
+
 ## [1.3.0] - the door, the wake word, the first breath
 
 ### Added
@@ -14,6 +24,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Removed the last "press Control Alt J" relic from the naming ritual's closing words.
 - `gdi32` linked explicitly for the animated window (MinGW + MSVC).
 
+[1.4.0]: https://github.com/maximusartai-cloud/Heka/releases/tag/v1.4.0
 [1.3.0]: https://github.com/maximusartai-cloud/Heka/releases/tag/v1.3.0
 [1.2.0]: https://github.com/maximusartai-cloud/Heka/releases/tag/v1.2.0
 

@@ -1,5 +1,5 @@
 // ============================================================================
-//  HEKA v1.3.0 - the unnamed, self-fitting, offline AI. Voice only.
+//  HEKA v1.4.0 - the unnamed, self-fitting, offline AI. Voice only.
 //
 //  In ancient Egypt, heka was the force that turns a spoken word into
 //  reality. This engine honors that: it has no name until the user SPEAKS
@@ -4146,8 +4146,58 @@ NOTIFYICONDATAA g_nid{};
 HBRUSH g_bg_brush = nullptr;
 HBRUSH g_panel_brush = nullptr;
 HFONT g_font_title = nullptr;
+HFONT g_font_sub = nullptr;
 HFONT g_font_status = nullptr;
 HFONT g_font_btn = nullptr;
+
+// palette (design spec - same dress as the installer)
+const COLORREF kGold = RGB(0xD6, 0xAD, 0x55);
+const COLORREF kGoldDim = RGB(0x80, 0x66, 0x33);
+const COLORREF kTurq = RGB(0x36, 0xD6, 0xCB);
+const COLORREF kTurqDim = RGB(0x1A, 0x77, 0x76);
+const COLORREF kSuccess = RGB(0x5B, 0xCB, 0x91);
+const COLORREF kBorder = RGB(0x26, 0x33, 0x44);
+const COLORREF kMuted = RGB(0x84, 0x91, 0xA3);
+const COLORREF kBodyText = RGB(0xE9, 0xED, 0xF5);
+HPEN g_pen_gold = nullptr;
+HPEN g_pen_gold_dim = nullptr;
+HPEN g_pen_turq = nullptr;
+HPEN g_pen_turq_dim = nullptr;
+HPEN g_pen_success = nullptr;
+HPEN g_pen_border = nullptr;
+HBRUSH g_br_gold = nullptr;
+HBRUSH g_br_turq = nullptr;
+HBRUSH g_br_success = nullptr;
+
+// hover/pressed tracking for the one button this program owns
+HWND g_btn_hover = nullptr;
+HWND g_btn_pressed = nullptr;
+WNDPROC g_orig_btn_proc = nullptr;
+
+LRESULT CALLBACK BtnProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_MOUSEMOVE) {
+        if (g_btn_hover != hwnd) {
+            g_btn_hover = hwnd;
+            InvalidateRect(hwnd, nullptr, TRUE);
+            TRACKMOUSEEVENT tm{sizeof(tm), TME_LEAVE, hwnd, 0};
+            TrackMouseEvent(&tm);
+        }
+    } else if (msg == WM_MOUSELEAVE) {
+        if (g_btn_hover == hwnd) {
+            g_btn_hover = nullptr;
+            InvalidateRect(hwnd, nullptr, TRUE);
+        }
+    } else if (msg == WM_LBUTTONDOWN) {
+        g_btn_pressed = hwnd;
+        InvalidateRect(hwnd, nullptr, TRUE);
+    } else if (msg == WM_LBUTTONUP) {
+        if (g_btn_pressed == hwnd) {
+            g_btn_pressed = nullptr;
+            InvalidateRect(hwnd, nullptr, TRUE);
+        }
+    }
+    return CallWindowProcA(g_orig_btn_proc, hwnd, msg, wp, lp);
+}
 
 void ShowBalloon(const std::string& text) {
     if (!g_hwnd) return;
@@ -4166,30 +4216,42 @@ void ShowBalloon(const std::string& text) {
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
     if (msg == WM_CREATE) {
-        if (!g_font_title) {
-            g_font_title = CreateFontA(30, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0,
-                                       DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                                       CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                                       DEFAULT_PITCH, "Segoe UI");
-            g_font_status = CreateFontA(16, 0, 0, 0, FW_NORMAL, 0, 0, 0,
-                                        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                                        CLIP_DEFAULT_PRECIS,
-                                        CLEARTYPE_QUALITY, DEFAULT_PITCH,
-                                        "Segoe UI");
-            g_font_btn = CreateFontA(24, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0,
-                                     DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                                     CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                                     DEFAULT_PITCH, "Segoe UI");
-        }
+        g_font_title = CreateFontA(-31, 0, 0, 0, FW_BOLD, 0, 0, 0,
+                                   DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                   CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                   DEFAULT_PITCH, "Segoe UI");
+        g_font_sub = CreateFontA(-9, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0,
+                                 DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                 CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                 DEFAULT_PITCH, "Segoe UI");
+        g_font_status = CreateFontA(-14, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0,
+                                    DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                    CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                    DEFAULT_PITCH, "Segoe UI");
+        g_font_btn = CreateFontA(-11, 0, 0, 0, FW_BOLD, 0, 0, 0,
+                                 DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                 CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                 DEFAULT_PITCH, "Segoe UI");
+        g_pen_gold = CreatePen(PS_SOLID, 1, kGold);
+        g_pen_gold_dim = CreatePen(PS_SOLID, 1, kGoldDim);
+        g_pen_turq = CreatePen(PS_SOLID, 1, kTurq);
+        g_pen_turq_dim = CreatePen(PS_SOLID, 1, kTurqDim);
+        g_pen_success = CreatePen(PS_SOLID, 1, kSuccess);
+        g_pen_border = CreatePen(PS_SOLID, 1, kBorder);
+        g_br_gold = CreateSolidBrush(kGold);
+        g_br_turq = CreateSolidBrush(kTurq);
+        g_br_success = CreateSolidBrush(kSuccess);
         CreateWindowExA(0, "BUTTON", "TALK",
-                        WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 40, 440, 300,
-                        68, hwnd, (HMENU)IDM_TALK,
+                        WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 75, 374, 230,
+                        58, hwnd, (HMENU)IDM_TALK,
                         ((LPCREATESTRUCT)lparam)->hInstance, nullptr);
+        g_orig_btn_proc = (WNDPROC)SetWindowLongPtrA(
+            GetDlgItem(hwnd, IDM_TALK), GWLP_WNDPROC, (LONG_PTR)BtnProc);
         SetTimer(hwnd, 1, 90, nullptr);
         return 0;
     }
     if (msg == WM_TIMER) {
-        InvalidateRect(hwnd, nullptr, FALSE);
+        if (!IsIconic(hwnd)) InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
     }
     if (msg == WM_STATE) {
@@ -4199,77 +4261,246 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
     if (msg == WM_ERASEBKGND) return 1;
     if (msg == WM_PAINT) {
         PAINTSTRUCT ps;
-        HDC dc = BeginPaint(hwnd, &ps);
+        HDC wdc = BeginPaint(hwnd, &ps);
         RECT rc;
         GetClientRect(hwnd, &rc);
-        FillRect(dc, &rc, g_bg_brush);
-        SetBkMode(dc, TRANSPARENT);
-        int cx = rc.right / 2;
-        int cy = 180;
-        HPEN gold_pen = CreatePen(PS_SOLID, 2, RGB(0xD6, 0xAD, 0x55));
-        HPEN turq_pen = CreatePen(PS_SOLID, 2, RGB(0x36, 0xD6, 0xCB));
-        HGDIOBJ old_pen = SelectObject(dc, gold_pen);
-        HGDIOBJ old_brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
-        Ellipse(dc, cx - 100, cy - 100, cx + 100, cy + 100);
-        SelectObject(dc, turq_pen);
-        Ellipse(dc, cx - 64, cy - 64, cx + 64, cy + 64);
+
+        HDC dc = CreateCompatibleDC(wdc);
+        HBITMAP bmp = CreateCompatibleBitmap(wdc, rc.right, rc.bottom);
+        HGDIOBJ old_bmp = SelectObject(dc, bmp);
+
         int state = g_state.load();
-        double phase =
-            (GetTickCount() % 2000) / 2000.0 * 3.14159265 * 2.0;
-        int r = 30 + (int)((state == 0 ? 5.0 : 12.0) *
-                           (0.5 + 0.5 * std::sin(phase)));
-        HBRUSH core = CreateSolidBrush(state == 3
-                                           ? RGB(0x36, 0xD6, 0xCB)
-                                           : RGB(0xD6, 0xAD, 0x55));
-        SelectObject(dc, core);
+        int now = (int)GetTickCount();
+        FillRect(dc, &rc, g_bg_brush);
+        RECT accent = {0, 0, rc.right, 2};
+        FillRect(dc, &accent, g_br_gold);
+        SetBkMode(dc, TRANSPARENT);
+
+        // the instrument housing + the Eye of Horus, breathing per state
+        int cx = 190;
+        int cy = 151;
+        int period = state == 1 ? 1600
+                                : state == 2 ? 2400
+                                             : state == 3 ? 1800 : 2000;
+        int vary = state == 1 ? 3 : state == 2 ? 1 : 2;
+        double t = (now % period) / (double)period * 6.2831853;
+        int breath = (int)(vary * (0.5 + 0.5 * std::sin(t)));
+        HPEN outer_pen = state == 1 ? g_pen_turq
+                                    : state == 3 ? g_pen_success : g_pen_gold;
+        HPEN inner_pen = state == 2 ? g_pen_gold_dim : g_pen_turq_dim;
+        HPEN eye_pen = state == 1 ? g_pen_turq : g_pen_gold;
+        HPEN iris_pen = state == 1 ? g_pen_turq : g_pen_turq_dim;
+        HGDIOBJ old_pen = SelectObject(dc, outer_pen);
+        HGDIOBJ old_brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
+        int r = 42 + breath;
         Ellipse(dc, cx - r, cy - r, cx + r, cy + r);
-        DeleteObject(core);
-        SelectObject(dc, old_pen);
-        SelectObject(dc, old_brush);
-        DeleteObject(gold_pen);
-        DeleteObject(turq_pen);
+        SelectObject(dc, inner_pen);
+        int r2 = 34;
+        Ellipse(dc, cx - r2, cy - r2, cx + r2, cy + r2);
+        SelectObject(dc, g_pen_gold);
+        MoveToEx(dc, cx, cy - r - 3, nullptr);
+        LineTo(dc, cx, cy - r + 3);
+        if (state == 1) {
+            // one small arc travels the outer ring, 1800 ms per revolution
+            double a = (now % 1800) / 1800.0 * 6.2831853;
+            double b = a + 1.0472;
+            SelectObject(dc, g_pen_turq);
+            Arc(dc, cx - r, cy - r, cx + r, cy + r,
+                cx + (int)(r * std::cos(a)), cy + (int)(r * std::sin(a)),
+                cx + (int)(r * std::cos(b)), cy + (int)(r * std::sin(b)));
+        }
+        // the eye itself (geometric strokes, never a cartoon)
+        POINT lid[4] = {{cx - 24, cy - 3}, {cx - 10, cy - 14},
+                        {cx + 10, cy - 14}, {cx + 24, cy - 3}};
+        POINT low[4] = {{cx - 22, cy - 1}, {cx - 8, cy + 12},
+                        {cx + 8, cy + 12}, {cx + 22, cy - 1}};
+        SelectObject(dc, eye_pen);
+        PolyBezier(dc, lid, 4);
+        PolyBezier(dc, low, 4);
+        Ellipse(dc, cx - 5, cy - 4, cx + 5, cy + 6);
+        SelectObject(dc, iris_pen);
+        Ellipse(dc, cx - 2, cy - 1, cx + 2, cy + 3);
+        POINT left_mark[3] = {
+            {cx - 21, cy - 1}, {cx - 27, cy + 13}, {cx - 17, cy + 19}};
+        POINT right_mark[3] = {
+            {cx + 21, cy - 1}, {cx + 27, cy + 7}, {cx + 18, cy + 16}};
+        SelectObject(dc, eye_pen);
+        Polyline(dc, left_mark, 3);
+        Polyline(dc, right_mark, 3);
+        if (state == 2) {
+            // three tiny thinking dots, one brightening every 300 ms
+            int stage = (now / 300) % 3;
+            for (int i = 0; i < 3; ++i) {
+                HBRUSH dot = CreateSolidBrush(i == stage ? kGold : kGoldDim);
+                HGDIOBJ dp = SelectObject(dc, dot);
+                Ellipse(dc, cx - 14 + i * 14 - 2, cy + 24 - 2,
+                        cx - 14 + i * 14 + 2, cy + 24 + 2);
+                SelectObject(dc, dp);
+                DeleteObject(dot);
+            }
+        }
+        if (state == 3) {
+            // three small sound bars, deterministic pattern, 180 ms steps
+            static const int kHeights[6] = {4, 9, 12, 7, 11, 5};
+            int tick = (now / 180) % 6;
+            for (int i = 0; i < 3; ++i) {
+                int h = kHeights[(tick + i) % 6];
+                RECT bar = {cx - 12 + i * 10 - 2, cy + 24 - h,
+                            cx - 12 + i * 10 + 2, cy + 24};
+                FillRect(dc, &bar, g_br_success);
+            }
+        }
+
+        // identity
         HFONT old_font = (HFONT)SelectObject(dc, g_font_title);
-        SetTextColor(dc, RGB(0xD6, 0xAD, 0x55));
+        SetTextColor(dc, kBodyText);
         std::string title = g_name.empty() ? std::string("HEKA") : g_name;
         for (char& c : title) c = (char)std::toupper((unsigned char)c);
-        RECT tr = {0, cy + 118, rc.right, cy + 160};
+        RECT tr = {0, 231, rc.right, 271};
         DrawTextA(dc, title.c_str(), -1, &tr,
                   DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+        SelectObject(dc, g_font_sub);
+        SetTextColor(dc, kMuted);
+        RECT sub = {0, 269, rc.right, 285};
+        DrawTextA(dc, "Y O U R   L O C A L   I N T E L L I G E N C E", -1,
+                  &sub, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+
+        // status dot + text, centered as one group
+        const char* status = state == 1 ? "Listening..."
+                                        : state == 2 ? "Thinking..."
+                                                     : state == 3
+                                                           ? "Speaking..."
+                                                           : "Standing by";
+        COLORREF status_color = state == 1 ? kTurq
+                                           : state == 2 ? kGold
+                                                        : state == 3
+                                                              ? kSuccess
+                                                              : kGold;
         SelectObject(dc, g_font_status);
-        const char* status =
-            state == 1 ? "Listening..."
-                       : state == 2 ? "Thinking..."
-                                    : state == 3 ? "Speaking..."
-                                                 : "Standing by.";
-        SetTextColor(dc, state == 1 ? RGB(0x36, 0xD6, 0xCB)
-                                    : RGB(0x84, 0x91, 0xA3));
-        RECT sr = {0, cy + 164, rc.right, cy + 194};
-        DrawTextA(dc, status, -1, &sr,
-                  DT_CENTER | DT_SINGLELINE | DT_VCENTER);
-        SetTextColor(dc, RGB(0x52, 0x5E, 0x70));
-        RECT fr = {0, rc.bottom - 46, rc.right, rc.bottom - 22};
-        std::string footer = g_name.empty()
-            ? std::string("Press TALK once - the naming ritual begins.")
-            : "Say '" + g_name + "' to wake me. TALK is the backup.";
-        DrawTextA(dc, footer.c_str(), -1, &fr,
-                  DT_CENTER | DT_SINGLELINE | DT_VCENTER);
-        SelectObject(dc, old_font);
+        SIZE tsz;
+        GetTextExtentPoint32A(dc, status, lstrlenA(status), &tsz);
+        int group = 7 + 10 + tsz.cx;
+        int gx = (rc.right - group) / 2;
+        HBRUSH dot_brush = state == 1 ? g_br_turq
+                                      : state == 3 ? g_br_success
+                                                   : g_br_gold;
+        if (state == 1) {
+            double pulse = 0.5 + 0.5 * std::sin((now % 1600) / 1600.0 *
+                                                6.2831853);
+            HPEN dot_pen = CreatePen(PS_SOLID, 1, kTurq);
+            HGDIOBJ dp = SelectObject(dc, dot_pen);
+            Ellipse(dc, gx + 3 - 4 - (int)(2 * pulse),
+                    322 - 4 - (int)(2 * pulse), gx + 3 + 4 + (int)(2 * pulse),
+                    322 + 4 + (int)(2 * pulse));
+            SelectObject(dc, dp);
+            DeleteObject(dot_pen);
+        }
+        HGDIOBJ old_dot = SelectObject(dc, dot_brush);
+        Ellipse(dc, gx, 318, gx + 7, 325);
+        SelectObject(dc, old_dot);
+        SetTextColor(dc, state == 0 ? kBodyText : status_color);
+        RECT st = {gx + 17, 311, gx + 17 + tsz.cx + 4, 333};
+        DrawTextA(dc, status, -1, &st,
+                  DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+
+        // footer
+        RECT divider = {32, 510, rc.right - 32, 511};
+        HBRUSH div_brush = CreateSolidBrush(kBorder);
+        FillRect(dc, &divider, div_brush);
+        DeleteObject(div_brush);
+        SelectObject(dc, g_font_sub);
+        SetTextColor(dc, kMuted);
+        const char* words[3] = {"100% LOCAL", "PRIVATE", "OFFLINE"};
+        SIZE tsz2[3];
+        int total_w = 0;
+        for (int i = 0; i < 3; ++i) {
+            GetTextExtentPoint32A(dc, words[i], lstrlenA(words[i]),
+                                  &tsz2[i]);
+            total_w += tsz2[i].cx;
+        }
+        total_w += 2 * (6 + 4 + 6);
+        int fx = (rc.right - total_w) / 2;
+        for (int i = 0; i < 3; ++i) {
+            RECT wr2 = {fx, 522, fx + tsz2[i].cx + 2, 538};
+            DrawTextA(dc, words[i], -1, &wr2,
+                      DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+            fx += tsz2[i].cx + 6;
+            if (i < 2) {
+                HGDIOBJ old_d = SelectObject(dc, g_br_gold);
+                Ellipse(dc, fx, 528, fx + 4, 532);
+                SelectObject(dc, old_d);
+                fx += 4 + 6;
+            }
+        }
+
+        SelectObject(dc, old_pen);
+        SelectObject(dc, old_brush);
+        BitBlt(wdc, 0, 0, rc.right, rc.bottom, dc, 0, 0, SRCCOPY);
+        SelectObject(dc, old_bmp);
+        DeleteObject(bmp);
+        DeleteDC(dc);
+        SelectObject(wdc, old_font);
         EndPaint(hwnd, &ps);
         return 0;
     }
     if (msg == WM_DRAWITEM) {
         const DRAWITEMSTRUCT* d = (const DRAWITEMSTRUCT*)lparam;
         if (d->CtlID == IDM_TALK) {
-            FillRect(d->hDC, &d->rcItem, g_panel_brush);
-            SetDCBrushColor(d->hDC, RGB(0xD6, 0xAD, 0x55));
-            HBRUSH edge = (HBRUSH)GetCurrentObject(d->hDC, OBJ_BRUSH);
-            FrameRect(d->hDC, &d->rcItem, edge);
+            int state = g_state.load();
+            bool hov = (g_btn_hover == d->hwndItem);
+            bool prs = (g_btn_pressed == d->hwndItem);
+            bool busy = (state != 0);
+            COLORREF fill = busy ? (state == 1 ? RGB(0x12, 0x36, 0x38)
+                                               : state == 2
+                                                     ? RGB(0x24, 0x2A, 0x30)
+                                                     : RGB(0x14, 0x2C, 0x29))
+                                 : prs ? RGB(0xB8, 0x8E, 0x3D)
+                                       : hov ? RGB(0xE3, 0xBE, 0x6D) : kGold;
+            COLORREF edge = busy ? (state == 1 ? kTurq
+                                               : state == 2 ? kGoldDim
+                                                            : kSuccess)
+                                 : kGold;
+            COLORREF label = busy ? edge : RGB(0x08, 0x0B, 0x12);
+            const char* text = state == 1 ? "LISTENING"
+                                          : state == 2 ? "THINKING"
+                                                       : state == 3
+                                                             ? "SPEAKING"
+                                                             : "TALK";
+            HBRUSH fb = CreateSolidBrush(fill);
+            HPEN pn = CreatePen(PS_SOLID, 1, edge);
+            HGDIOBJ op = SelectObject(d->hDC, pn);
+            HGDIOBJ ob = SelectObject(d->hDC, fb);
+            RoundRect(d->hDC, d->rcItem.left, d->rcItem.top,
+                      d->rcItem.right, d->rcItem.bottom, 18, 18);
+            SelectObject(d->hDC, op);
+            SelectObject(d->hDC, ob);
+            DeleteObject(fb);
+            DeleteObject(pn);
             SetBkMode(d->hDC, TRANSPARENT);
-            SetTextColor(d->hDC, RGB(0xD6, 0xAD, 0x55));
+            SetTextColor(d->hDC, label);
             SelectObject(d->hDC, g_font_btn);
-            RECT tr = d->rcItem;
-            DrawTextA(d->hDC, "TALK", -1, &tr,
-                      DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+            SIZE tsz;
+            GetTextExtentPoint32A(d->hDC, text, lstrlenA(text), &tsz);
+            int mx = d->rcItem.left +
+                     (d->rcItem.right - d->rcItem.left - tsz.cx - 32) / 2;
+            int my = (d->rcItem.top + d->rcItem.bottom) / 2;
+            HPEN mic = CreatePen(PS_SOLID, 1, label);
+            HGDIOBJ mp = SelectObject(d->hDC, mic);
+            HGDIOBJ mb = SelectObject(d->hDC, GetStockObject(NULL_BRUSH));
+            RoundRect(d->hDC, mx - 3, my - 9, mx + 3, my + 1, 6, 6);
+            Arc(d->hDC, mx - 6, my - 4, mx + 6, my + 8, mx - 6, my + 1,
+                mx + 6, my + 1);
+            MoveToEx(d->hDC, mx, my + 3, nullptr);
+            LineTo(d->hDC, mx, my + 8);
+            MoveToEx(d->hDC, mx - 4, my + 8, nullptr);
+            LineTo(d->hDC, mx + 4, my + 8);
+            SelectObject(d->hDC, mp);
+            SelectObject(d->hDC, mb);
+            DeleteObject(mic);
+            RECT tr = {mx + 14, d->rcItem.top, d->rcItem.right,
+                       d->rcItem.bottom};
+            DrawTextA(d->hDC, text, -1, &tr,
+                      DT_LEFT | DT_SINGLELINE | DT_VCENTER);
             return TRUE;
         }
         return DefWindowProcA(hwnd, msg, wparam, lparam);
@@ -4306,6 +4537,19 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
         return 0;
     }
     if (msg == WM_DESTROY) {
+        DeleteObject(g_font_title);
+        DeleteObject(g_font_sub);
+        DeleteObject(g_font_status);
+        DeleteObject(g_font_btn);
+        DeleteObject(g_pen_gold);
+        DeleteObject(g_pen_gold_dim);
+        DeleteObject(g_pen_turq);
+        DeleteObject(g_pen_turq_dim);
+        DeleteObject(g_pen_success);
+        DeleteObject(g_pen_border);
+        DeleteObject(g_br_gold);
+        DeleteObject(g_br_turq);
+        DeleteObject(g_br_success);
         Shell_NotifyIconA(NIM_DELETE, &g_nid);
         PostQuitMessage(0);
         return 0;
