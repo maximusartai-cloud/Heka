@@ -66,6 +66,14 @@ new tongue in one command (`Add-Voice.ps1`), including a **custom voice you
 train** — set it as the main voice and Heka speaks with that voice from then
 on. (See `docs/VOICES.md` for how voices are tested before they are trusted.)
 
+## A body for the face
+
+Alongside the voice engine lives **heka-ui**, a premium dark desktop
+interface (Qt 6): an animated Egyptian AI core, brain / voice / personality /
+language / hardware dashboards, all honoring the one rule — **no text input
+anywhere**. It reads the engine's `soul.ini` and local server; the engine
+itself is untouched. See `docs/UI.md`.
+
 ## Hardware guidance
 
 | Your RAM | Brain it picks | Feel |

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- HEKA mark: a geometric Eye of Horus with a golden energy center -->
+  <defs>
+    <radialGradient id="core" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFF4D6"/>
+      <stop offset="55%" stop-color="#D6AD55"/>
+      <stop offset="100%" stop-color="#D6AD55" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#E8C97E"/>
+      <stop offset="100%" stop-color="#B8923E"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="110" fill="#080B12"/>
+  <rect x="6" y="6" width="500" height="500" rx="106" fill="none"
+        stroke="#D6AD55" stroke-opacity="0.35" stroke-width="3"/>
+
+  <!-- brow -->
+  <path d="M96 172 Q256 76 416 172" fill="none" stroke="url(#gold)"
+        stroke-width="22" stroke-linecap="round"/>
+
+  <!-- eye outline -->
+  <path d="M76 268 Q256 158 436 268 Q256 378 76 268 Z"
+        fill="none" stroke="url(#gold)" stroke-width="20" stroke-linejoin="round"/>
+
+  <!-- iris -->
+  <circle cx="256" cy="268" r="74" fill="none" stroke="#36D6CB" stroke-width="16"/>
+  <circle cx="256" cy="268" r="40" fill="url(#core)"/>
+
+  <!-- teardrop marking -->
+  <path d="M256 384 L256 452" stroke="url(#gold)" stroke-width="20" stroke-linecap="round"/>
+  <!-- spiral tail -->
+  <path d="M336 384 Q404 396 396 452 Q390 492 340 484"
+        fill="none" stroke="url(#gold)" stroke-width="18" stroke-linecap="round"/>
+</svg>

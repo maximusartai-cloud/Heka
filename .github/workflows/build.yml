@@ -12,15 +12,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: install Qt 6
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.7.*"
+          archives: qtbase icu
+
       - name: configure
         run: cmake -B build
 
       - name: build
         run: cmake --build build --config Release
 
+      - name: deploy Qt runtime
+        shell: pwsh
+        run: windeployqt --release --no-translations build/Release/heka-ui.exe
+
       - name: package
         shell: pwsh
-        run: Compress-Archive -Path build/Release/heka.exe -DestinationPath heka-windows-amd64.zip
+        run: Compress-Archive -Path build/Release/* -DestinationPath heka-windows-amd64.zip
 
       - name: upload artifact
         uses: actions/upload-artifact@v4

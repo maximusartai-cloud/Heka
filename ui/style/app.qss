@@ -1,0 +1,192 @@
+/* ==========================================================================
+   HEKA UI — Egyptian night theme
+   ========================================================================== */
+
+* {
+    font-family: "Segoe UI", "Inter", "DejaVu Sans", sans-serif;
+    outline: none;
+}
+
+QWidget {
+    background-color: #080B12;
+    color: #E9EDF5;
+    font-size: 13px;
+}
+
+/* ------------------------------------------------------------------ title */
+#titleBar {
+    background-color: #0A0E16;
+    border-bottom: 1px solid rgba(214, 173, 85, 0.22);
+}
+#titleMark {
+    color: #D6AD55;
+    font-size: 18px;
+}
+#titleText {
+    color: #E9EDF5;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 4px;
+}
+#titleButton, #closeButton {
+    background-color: transparent;
+    color: #8491A3;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    font-size: 12px;
+}
+#titleButton:hover {
+    background-color: #16202F;
+    color: #E9EDF5;
+}
+#closeButton:hover {
+    background-color: #3A1620;
+    color: #FF7A8A;
+}
+
+/* ---------------------------------------------------------------- sidebar */
+#sidebar {
+    background-color: #0A0E16;
+    border-right: 1px solid rgba(214, 173, 85, 0.18);
+}
+#brand {
+    color: #D6AD55;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 6px;
+    padding: 4px 8px 10px 8px;
+}
+#navButton {
+    text-align: left;
+    padding: 9px 12px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    color: #8491A3;
+    background-color: transparent;
+    font-size: 13px;
+}
+#navButton:hover {
+    background-color: #101722;
+    color: #E9EDF5;
+}
+#navButton:checked {
+    background-color: rgba(214, 173, 85, 0.10);
+    border: 1px solid rgba(214, 173, 85, 0.45);
+    color: #D6AD55;
+    font-weight: 600;
+}
+#localBadge {
+    color: #36D6CB;
+    font-size: 11px;
+    padding: 6px 8px;
+}
+
+/* ----------------------------------------------------------------- panels */
+#screenTitle {
+    color: #E9EDF5;
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: 1px;
+}
+#caption {
+    color: #8491A3;
+    font-size: 12.5px;
+}
+#glass {
+    background-color: rgba(16, 23, 34, 0.82);
+    border: 1px solid rgba(214, 173, 85, 0.20);
+    border-radius: 12px;
+}
+#glass:hover {
+    border: 1px solid rgba(214, 173, 85, 0.45);
+}
+#cardTitle {
+    color: #D6AD55;
+    font-weight: 600;
+}
+#bigValue {
+    color: #E9EDF5;
+    font-size: 17px;
+    font-weight: 600;
+}
+#previewBadge {
+    background-color: rgba(54, 214, 203, 0.10);
+    border: 1px solid rgba(54, 214, 203, 0.45);
+    border-radius: 10px;
+    color: #36D6CB;
+    padding: 3px 10px;
+    font-size: 11px;
+    font-weight: 600;
+}
+#langBadge {
+    background-color: rgba(214, 173, 85, 0.12);
+    border: 1px solid rgba(214, 173, 85, 0.45);
+    border-radius: 10px;
+    color: #D6AD55;
+    padding: 3px 10px;
+    font-size: 11px;
+}
+
+/* ------------------------------------------------------------------- home */
+#heroName {
+    color: #D6AD55;
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: 14px;
+    padding-left: 14px; /* visually recenters letter-spaced text */
+}
+#statusLine {
+    color: #36D6CB;
+    font-size: 14px;
+}
+#hotkeyLine {
+    color: #8491A3;
+    font-size: 12px;
+    letter-spacing: 1px;
+}
+#historyCard {
+    color: #E9EDF5;
+    font-size: 12px;
+}
+
+/* ----------------------------------------------------------------- others */
+#voiceName, #modelCard {
+    color: #E9EDF5;
+    font-weight: 600;
+}
+QFrame[selected="true"] {
+    background-color: rgba(214, 173, 85, 0.08);
+    border: 1px solid #D6AD55;
+    border-radius: 12px;
+}
+#aboutLogo {
+    color: #D6AD55;
+    font-size: 64px;
+}
+#dotOk { color: #36D6CB; font-size: 18px; }
+#dotWarn { color: #D6AD55; font-size: 18px; }
+
+QScrollArea { background: transparent; }
+QScrollArea > QWidget > QWidget { background: transparent; }
+QScrollBar:vertical {
+    background: transparent;
+    width: 8px;
+    margin: 4px;
+}
+QScrollBar::handle:vertical {
+    background: rgba(214, 173, 85, 0.35);
+    border-radius: 4px;
+    min-height: 30px;
+}
+QScrollBar::handle:vertical:hover { background: rgba(214, 173, 85, 0.6); }
+QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
+QCheckBox::indicator {
+    width: 34px; height: 18px;
+    border-radius: 9px;
+    background-color: #16202F;
+    border: 1px solid rgba(132, 145, 163, 0.4);
+}
+QCheckBox::indicator:checked {
+    background-color: rgba(54, 214, 203, 0.35);
+    border: 1px solid #36D6CB;
+}
