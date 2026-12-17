@@ -3,6 +3,20 @@
 All notable changes to Heka are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] - the horizontal door
+
+### Changed
+- **The installer is an instrument, not an inventory** — the vertical 12-row checklist is gone. A horizontal journey strip (12 stones on one line: done = green, current = pulsing turquoise, failed = red X) with a light traveling the active stretch, one line saying what is happening now, rising motes and two slow rotating halos behind the Eye. Nothing about the device is stored — the "This PC:" line only shows what the auto spec detector just read (threads, memory, free space, RAM-fitted mind), the same DNA scan the engine repeats at every boot.
+- **Downloads became unbreakable** — real HTTP with Range resume: a dropped connection continues where it stopped instead of restarting all over; 4 automatic attempts with backoff; TRY AGAIN keeps every finished piece (already-installed parts are verified and skipped, never re-downloaded); partial files are resumed across attempts.
+- **Honest disk-space pre-flight** — before anything moves, the installer checks the drive for the RAM-fitted mind's need (~2-7 GB by tier) and says so plainly if it is not there.
+- **The mind can no longer sink the ship** — if the mind download keeps failing, the installer finishes anyway and says so: on first run the engine grows its own brain (internet needed once). Degrade, never die.
+
+### Fixed
+- The v1.4.0 single-attempt `URLDownloadToFileA` failure on the multi-GB mind download — replaced with a resumable WinHTTP downloader.
+
+[1.4.0]: https://github.com/maximusartai-cloud/Heka/releases/tag/v1.4.0
+[1.3.0]: https://github.com/maximusartai-cloud/Heka/releases/tag/v1.3.0
+
 ## [1.4.0] - the Eye, engineered
 
 ### Changed
