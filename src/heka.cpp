@@ -1,5 +1,5 @@
 // ============================================================================
-//  HEKA v1.4.0 - the unnamed, self-fitting, offline AI. Voice only.
+//  HEKA v1.5.1 - the unnamed, self-fitting, offline AI. Voice only.
 //
 //  In ancient Egypt, heka was the force that turns a spoken word into
 //  reality. This engine honors that: it has no name until the user SPEAKS
@@ -1790,6 +1790,8 @@ void BackupOne(const std::string& dir, const std::string& name) {
     WriteFileText(dir + name, data);
 }
 
+bool g_backup_missed = false;   // a business file could not reach today's backup
+
 void DailyBackup() {
     std::string root = ConfigDir() + "backup";
     CreateDirectoryA(root.c_str(), nullptr);
@@ -1819,6 +1821,20 @@ void DailyBackup() {
     if (h != INVALID_HANDLE_VALUE) {
         do {
             BackupOne(dir, fd.cFileName);
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+    h = FindFirstFileA((ConfigDir() + "order_*.txt").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            std::string src = ConfigDir() + fd.cFileName;
+            std::string data = ReadFileText(src);
+            if (data.empty()) continue;   // nothing to copy is not a failure
+            std::string dst = dir + fd.cFileName;
+            WriteFileText(dst, data);
+            if (ReadFileText(dst) != data) {
+                g_backup_missed = true;   // never claim a complete backup
+            }
         } while (FindNextFileA(h, &fd));
         FindClose(h);
     }
@@ -4617,6 +4633,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
         }
     } else {
         ShowBalloon("Brain could not start - retrying in the background.");
+    }
+    if (g_backup_missed) {
+        ShowBalloon("Some order files could not reach today's backup - "
+                    "nothing was hidden.");
     }
 
     MSG msg;

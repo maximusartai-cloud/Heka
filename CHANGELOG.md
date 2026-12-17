@@ -3,6 +3,14 @@
 All notable changes to Heka are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.5.1] - the order lists are backed up
+
+### Fixed
+- **Nano-upgrade 002 — order-list backup** — `order_*.txt` files are now copied into the dated backup directory at every boot, like handovers and money CSVs. Missing order files are not a failure; if an order file cannot be copied, Heka says so honestly at boot ("Some order files could not reach today's backup") instead of claiming a complete backup. No voice behavior, format, inventory or order generation changed.
+
+[1.5.0]: https://github.com/maximusartai-cloud/Heka/releases/tag/v1.5.0
+[1.4.0]: https://github.com/maximusartai-cloud/Heka/releases/tag/v1.4.0
+
 ## [1.5.0] - the horizontal door
 
 ### Changed
