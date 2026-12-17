@@ -15,6 +15,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Patient-data wall: the brain is instructed never to store patient information, diagnoses or medications; documented in `docs/WORK.md`.
 - **Inventory pack (first work pack)** — drop `stock.csv` (name,quantity,minimum) next to the exe and Heka becomes the stock keeper: "is X available?", "what is running low?", "make the order list" writes `order_YYYY-MM-DD.txt` and speaks it. Heka never sends orders or contacts suppliers by itself — a human approves and sends. Documented in `docs/PACKS.md`.
 - **The wireless board (LAN window)** — Heka serves a small private page on the shop's own Wi-Fi (port 8318): open tasks with a "done" tap, upcoming reminders with times, today's handover, last notes, running-low stock. Any phone, tablet or laptop with a browser becomes a window onto the work. Answers only on the local network; the voice stays the only way to add things.
+- **White-label board** — `brand.ini` (name, color, logo file) re-dresses the board as the client's own place or industry: one logo upload, no rebuild, files only.
+- **Supervisor eyes** — each worker gets a personal link (`/?who=Name`); every task they tick is recorded "(by Name)" — who did what, with nobody typing a word.
 - **Work-pack guide** — `docs/PACKS.md` now maps the same engine onto six trades (pharmacy, restaurant/kitchen, security, workshop/garage, hotel front desk, tutoring center) with files, spoken commands and walls for each — all running on today's engine, no code per pack.
 
 ### Fixed

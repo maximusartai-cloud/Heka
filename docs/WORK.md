@@ -43,9 +43,41 @@ Heka is not sold as software. It is sold as **hiring a digital employee**:
 | Needs a desk and a computer | Needs one machine — everything else reaches it over the shop's Wi-Fi |
 
 **No wires anywhere.** The staff talk to it by voice. The boss checks its
-work from any phone on the same Wi-Fi (the LAN window). Setup is remote or
+work from any phone on the same Wi-Fi (the board). Setup is remote or
 one download — no USB sticks, no cables, no visiting card needed. The
 employee simply *works in the building*, like everyone else.
+
+### The board wears the client's clothes (white-label)
+
+Drop `brand.ini` next to the exe and the board becomes *that place's own*:
+
+```
+name=El Amal Pharmacy
+color=#2E7D32
+logo=logo.png
+```
+
+- `name` — the board's title (default: Heka)
+- `color` — the accent color, one hex code (default: Heka gold)
+- `logo` — a logo file (png/jpg/svg/gif/ico/webp) shown at the top
+
+One logo upload re-dresses the whole board for that industry or place.
+No rebuild, no code — files only.
+
+### Every worker gets their own door (no typing)
+
+The owner sends each worker one link: `http://<pc>:8318/?who=Ahmed`.
+Ahmed's board shows his name, and every task he ticks is recorded as
+"(by Ahmed)" in the task file. The supervisor sees **who did what** —
+without anyone typing a single word. The voice stays the only way to add
+work; the board reads and ticks.
+
+### The app question, answered honestly
+
+The workers' app **is the browser** — every phone already has it, and
+"Add to Home Screen" puts the board on the phone like any app icon. A
+native Android APK stays on the roadmap (v2.0) and is not promised before
+it exists.
 
 ## Who it fits
 

@@ -996,8 +996,9 @@ std::vector<StockItem> ReadStock() {
     return items;
 }
 
-// marks the Nth open task (1-based) as done; shared by voice and the board
-bool MarkTaskDone(int target) {
+// marks the Nth open task (1-based) as done; shared by voice and the board.
+// who = the worker's name when the tick came from their link (supervisor eyes)
+bool MarkTaskDone(int target, const std::string& who = "") {
     if (target < 1) return false;
     std::vector<std::string> lines = FileLines(TasksPath());
     int seen = 0;
@@ -1007,7 +1008,8 @@ bool MarkTaskDone(int target) {
         if (!hit && line.rfind("0|", 0) == 0) {
             ++seen;
             if (seen == target) {
-                out += "1|" + line.substr(2) + "\n";
+                out += "1|" + line.substr(2) +
+                       (who.empty() ? "" : " (by " + who + ")") + "\n";
                 hit = true;
                 continue;
             }
@@ -1054,7 +1056,32 @@ DWORD WINAPI ReminderThread(LPVOID) {
 // the LAN board: every phone on the shop's own Wi-Fi is a window onto the
 // work. Read-only plus ticking a task done — the voice stays the only door
 // for adding things. Answers only on the local network; nothing leaves it.
+// brand.ini (name, color, logo) dresses the board as the client's own.
 // ---------------------------------------------------------------------------
+
+struct Brand {
+    std::string name = "Heka";
+    std::string color = "#D6AD55";
+    std::string logo;
+};
+
+Brand LoadBrand() {
+    Brand b;
+    std::string raw = ReadFileText(ConfigDir() + "brand.ini");
+    std::string name = ConfigValue(raw, "name");
+    if (!name.empty()) b.name = SanitizeLine(name);
+    std::string color = ConfigValue(raw, "color");
+    if (color.size() == 7 && color[0] == '#') {
+        bool ok = true;
+        for (std::size_t i = 1; i < color.size(); ++i) {
+            if (!std::isxdigit(static_cast<unsigned char>(color[i]))) ok = false;
+        }
+        if (ok) b.color = color;
+    }
+    std::string logo = ConfigValue(raw, "logo");
+    if (!logo.empty()) b.logo = SanitizeLine(logo);
+    return b;
+}
 
 std::string HtmlEscape(const std::string& s) {
     std::string out;
@@ -1072,19 +1099,53 @@ std::string HtmlEscape(const std::string& s) {
     return out;
 }
 
-std::string BoardPage() {
+std::string QueryParam(const std::string& query, const std::string& key) {
+    std::size_t start = 0;
+    for (;;) {
+        std::size_t amp = query.find('&', start);
+        std::string part = query.substr(
+            start, amp == std::string::npos ? std::string::npos : amp - start);
+        if (part.rfind(key + "=", 0) == 0) {
+            std::string v = part.substr(key.size() + 1);
+            std::string out;
+            for (std::size_t i = 0; i < v.size(); ++i) {
+                if (v[i] == '%' && i + 2 < v.size()) {
+                    out += static_cast<char>(
+                        std::strtol(v.substr(i + 1, 2).c_str(), nullptr, 16));
+                    i += 2;
+                } else if (v[i] == '+') {
+                    out += ' ';
+                } else {
+                    out += v[i];
+                }
+            }
+            return out;
+        }
+        if (amp == std::string::npos) return "";
+        start = amp + 1;
+    }
+}
+
+std::string BoardPage(const std::string& who) {
+    Brand brand = LoadBrand();
+    std::string who_q;
+    for (char c : who) who_q += (c == ' ') ? "%20" : std::string(1, c);
     std::string page;
     page += "<!DOCTYPE html><html><head><meta charset=\"utf-8\">";
     page += "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">";
-    page += "<title>Heka</title><style>";
+    page += "<title>" + HtmlEscape(brand.name) + "</title><style>";
+    page += ":root{--accent:" + brand.color + "}";
     page += "body{background:#080B12;color:#E9EDF5;font-family:Segoe UI,sans-serif;margin:0;padding:16px;max-width:640px;margin-inline:auto}";
-    page += "h1{color:#D6AD55;font-size:22px;margin:8px 0 2px}h2{color:#36D6CB;font-size:15px;margin:18px 0 6px;letter-spacing:1px;text-transform:uppercase}";
+    page += "h1{color:var(--accent);font-size:22px;margin:8px 0 2px}h2{color:#36D6CB;font-size:15px;margin:18px 0 6px;letter-spacing:1px;text-transform:uppercase}";
     page += ".card{background:#101722;border:1px solid #1d2a3d;border-radius:10px;padding:10px 12px;margin:6px 0}";
-    page += ".muted{color:#8491A3;font-size:13px}a{color:#D6AD55;text-decoration:none}";
-    page += ".done{opacity:.45;text-decoration:line-through}";
+    page += ".muted{color:#8491A3;font-size:13px}a{color:var(--accent);text-decoration:none}";
+    page += "img.logo{height:56px;max-width:180px;object-fit:contain;display:block;margin-bottom:8px}";
     page += "</style></head><body>";
-    page += "<h1>Heka</h1><div class=\"muted\">" + HtmlEscape(TodayStamp()) +
-            " &middot; the board of the work</div>";
+    if (!brand.logo.empty())
+        page += "<img class=\"logo\" src=\"/logo\" alt=\"\">";
+    page += "<h1>" + HtmlEscape(brand.name) + "</h1><div class=\"muted\">" +
+            HtmlEscape(TodayStamp()) + " &middot; the board of the work" +
+            (who.empty() ? "" : " &middot; " + HtmlEscape(who)) + "</div>";
 
     page += "<h2>Open tasks</h2>";
     int n = 0;
@@ -1092,9 +1153,9 @@ std::string BoardPage() {
         if (line.rfind("0|", 0) != 0) continue;
         ++n;
         page += "<div class=\"card\">" + std::to_string(n) + ". " +
-                HtmlEscape(line.substr(2)) +
-                " &nbsp;<a href=\"/done?" + std::to_string(n) +
-                "\">done</a></div>";
+                HtmlEscape(line.substr(2)) + " &nbsp;<a href=\"/done?n=" +
+                std::to_string(n) +
+                (who_q.empty() ? "" : "&who=" + who_q) + "\">done</a></div>";
     }
     if (n == 0) page += "<div class=\"card muted\">Nothing open.</div>";
 
@@ -1201,20 +1262,59 @@ void ServeBoard() {
             (sp1 == std::string::npos || sp2 == std::string::npos)
                 ? "/"
                 : request.substr(sp1 + 1, sp2 - sp1 - 1);
-        if (path.rfind("/done?", 0) == 0) {
+        std::string route = path;
+        std::string query;
+        std::size_t qm = path.find('?');
+        if (qm != std::string::npos) {
+            route = path.substr(0, qm);
+            query = path.substr(qm + 1);
+        }
+        std::string who = SanitizeLine(QueryParam(query, "who"));
+        if (who.size() > 32) who = who.substr(0, 32);
+        if (route == "/done") {
+            std::string nv = QueryParam(query, "n");
+            if (nv.empty()) nv = query;
             int target = 0;
             try {
-                target = std::stoi(path.substr(6));
+                target = std::stoi(Trimmed(nv));
             } catch (...) {
                 target = 0;
             }
-            MarkTaskDone(target);
-            response = "HTTP/1.0 303 See Other\r\nLocation: /\r\n"
-                       "Connection: close\r\n\r\n";
-        } else if (path == "/") {
+            MarkTaskDone(target, who);
+            std::string back = "/";
+            if (!who.empty()) {
+                back += "?who=";
+                for (char c : who)
+                    back += (c == ' ') ? "%20" : std::string(1, c);
+            }
+            response = "HTTP/1.0 303 See Other\r\nLocation: " + back +
+                       "\r\nConnection: close\r\n\r\n";
+        } else if (route == "/") {
             response = "HTTP/1.0 200 OK\r\nContent-Type: text/html; "
                        "charset=utf-8\r\nConnection: close\r\n\r\n" +
-                       BoardPage();
+                       BoardPage(who);
+        } else if (route == "/logo") {
+            Brand brand = LoadBrand();
+            std::string bytes = ReadFileText(ConfigDir() + brand.logo);
+            if (bytes.empty()) {
+                response = "HTTP/1.0 404 Not Found\r\nContent-Type: "
+                           "text/plain\r\nConnection: close\r\n\r\nno logo";
+            } else {
+                std::string type = "image/png";
+                if (brand.logo.size() > 4) {
+                    std::string ext = Lower(brand.logo.substr(
+                        brand.logo.size() - 4));
+                    if (ext == ".jpg" || ext == "jpeg") type = "image/jpeg";
+                    else if (ext == ".gif") type = "image/gif";
+                    else if (ext == ".svg") type = "image/svg+xml";
+                    else if (ext == ".ico") type = "image/x-icon";
+                    else if (ext == ".webp") type = "image/webp";
+                }
+                response = "HTTP/1.0 200 OK\r\nContent-Type: " + type +
+                           "\r\nContent-Length: " +
+                           std::to_string(bytes.size()) +
+                           "\r\nConnection: close\r\n\r\n" + bytes;
+            }
         } else {
             response = "HTTP/1.0 404 Not Found\r\nContent-Type: "
                        "text/plain\r\nConnection: close\r\n\r\nnot found";
