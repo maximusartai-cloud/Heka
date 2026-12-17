@@ -1799,6 +1799,18 @@ void DailyBackup() {
     CreateDirectoryA(dir.c_str(), nullptr);
     BackupOne(dir, "soul.ini");
     BackupOne(dir, "brand.ini");
+    std::string logo = ConfigValue(ReadFileText(ConfigDir() + "brand.ini"), "logo");
+    if (!logo.empty()) {
+        logo = SanitizeLine(logo);
+        std::string data = ReadFileText(ConfigDir() + logo);
+        if (!data.empty()) {   // no logo on disk is quiet; the board already says "no logo"
+            std::string dst = dir + logo;
+            WriteFileText(dst, data);
+            if (ReadFileText(dst) != data) {
+                g_backup_missed = true;   // never claim a complete backup
+            }
+        }
+    }
     BackupOne(dir, "stock.csv");
     BackupOne(dir, "heka_notes.txt");
     BackupOne(dir, "heka_tasks.txt");
