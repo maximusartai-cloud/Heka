@@ -1,5 +1,5 @@
 // ============================================================================
-//  HEKA v1.1.0 - the unnamed, self-fitting, offline AI. Voice only.
+//  HEKA v1.2.0 - the unnamed, self-fitting, offline AI. Voice only.
 //
 //  In ancient Egypt, heka was the force that turns a spoken word into
 //  reality. This engine honors that: it has no name until the user SPEAKS
@@ -34,6 +34,7 @@
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -44,6 +45,7 @@
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "winmm.lib")
 #pragma comment(lib, "urlmon.lib")
+#pragma comment(lib, "ws2_32.lib")
 
 namespace {
 
@@ -175,6 +177,9 @@ std::string DnaText(const Dna& d) {
     }
     return ss.str();
 }
+
+extern "C" __declspec(dllimport) BOOL __stdcall
+InternetGetConnectedState(LPDWORD flags, DWORD reserved);
 
 bool Online() {
     DWORD flags = 0;
@@ -532,16 +537,23 @@ std::string Transcribe(const std::string& wav_path) {
     return Trimmed(text);
 }
 
-void Speak(const std::string& text) {
+std::mutex g_speak_mutex;
+
+void SpeakAs(const std::string& text, const char* wav_name) {
+    std::lock_guard<std::mutex> guard(g_speak_mutex);
     std::string voice = PickVoice(text);
     if (voice.empty()) return;
-    std::string tts_wav = ConfigDir() + "heka_reply.wav";
+    std::string tts_wav = ConfigDir() + wav_name;
     RunCapture(
         "\"" + kPiperExe + "\" --model \"" + voice +
         "\" --output_file \"" + tts_wav + "\"",
         kPiperExe.substr(0, kPiperExe.find_last_of("\\/") + 1),
         &text);
     PlaySoundA(tts_wav.c_str(), nullptr, SND_FILENAME | SND_SYNC);
+}
+
+void Speak(const std::string& text) {
+    SpeakAs(text, "heka_reply.wav");
 }
 
 // ---------------------------------------------------------------------------
@@ -724,6 +736,9 @@ std::string PersonaPrompt() {
     return base;
 }
 
+struct StockItem;
+std::vector<StockItem> ReadStock();
+
 std::string RegisterPrompt() {
     if (g_register == "formal") {
         return "Register: FORMAL. Use the strict, standard form of whatever "
@@ -751,8 +766,9 @@ std::string BuildSystemPrompt() {
            "contain recognition errors - interpret generously.\n"
            "\n"
            "INTENT PROTOCOL (replaces all typed commands). When the user "
-           "asks you to change something about yourself or report on "
-           "yourself, end your spoken reply with exactly one tag:\n"
+           "asks you to change something about yourself, report on "
+           "yourself, or do work for them, end your spoken reply with "
+           "exactly one tag:\n"
            "[ACTION:rename:the new name] - they asked you to be called "
            "something else\n"
            "[ACTION:persona:butler] / [ACTION:persona:friend] / "
@@ -765,6 +781,104 @@ std::string BuildSystemPrompt() {
            "[ACTION:brain] - they asked which brain/model you run\n"
            "[ACTION:help] - they asked what you can do\n"
            "[ACTION:hide] - they said goodbye, hide, see you, or are done\n"
+           "[ACTION:note:the text] - they asked you to note/write down/"
+           "remember something; [ACTION:note:read] - they asked what is "
+           "noted\n"
+           "[ACTION:task:add:the task] - add to the shared to-do list; "
+           "[ACTION:task:list] - read the open tasks; [ACTION:task:done:2] - "
+           "task number 2 is finished\n"
+           "[ACTION:remind:minutes:the text] - they asked to be reminded in "
+           "N minutes (convert spoken times like 'in an hour' to 60)\n"
+           "[ACTION:handover:the text] - add a shift-handover note for the "
+           "next shift; [ACTION:handover:read] - read today's handover\n"
+           "You are also a shift organizer: notes, tasks, reminders and "
+           "handover notes are your work tools. They are for staff work "
+           "only - never ask for or store patient information, diagnoses, "
+           "medications, or anything medical about a person.\n"
+           + (ReadStock().empty()
+                  ? std::string()
+                  : std::string(
+                        "This machine has a stock list (stock.csv), so you "
+                        "are also its inventory keeper:\n"
+                        "[ACTION:stock:the item name] - they asked if an "
+                        "item is available or how many are left\n"
+                        "[ACTION:stock:low] - they asked what is running "
+                        "low\n"
+                        "[ACTION:stock:order] - they asked you to prepare "
+                        "the supplier order list of everything running low. "
+                        "NEVER send, order, or contact anyone yourself - "
+                        "preparing the list is as far as you go; a human "
+                        "approves and sends it. The stock list holds "
+                        "products and quantities only, never patient "
+                        "information.\n")) +
+           "[ACTION:sold:amount:what] - they reported a sale (" +
+           "convert spoken numbers to digits)\n"
+           "[ACTION:spent:amount:what] - they reported an expense\n"
+           "[ACTION:money] - they asked how much money came in and went "
+           "out today\n"
+           "[ACTION:briefing] - they asked for the daily briefing: give me "
+           "the day / how is today / brief me\n"
+           "Waste tracking (kitchens, pharmacies, workshops - physical "
+           "quantities only, never money values):\n"
+           "[ACTION:waste_record:item|quantity|unit|reason] - they reported "
+           "wasted/spoiled/thrown ingredients or food; convert spoken "
+           "numbers to digits; unit is kg, g, liter, ml, or piece\n"
+           "[ACTION:waste_today] - they asked what was wasted today\n"
+           "[ACTION:waste_item_period:item|today or week or month] - how "
+           "much of one item was wasted in a period\n"
+           "[ACTION:waste_top_reason] - they asked the most common waste "
+           "reason\n"
+           "[ACTION:waste_report:today or week or month] - they asked for a "
+           "waste summary\n"
+           "Branch identity, production and suppliers (factories, branches):\n"
+           "[ACTION:branch_setup:name] - first-time setup of this place's "
+           "branch identity\n"
+           "[ACTION:branch] - they asked which branch this is\n"
+           "[ACTION:branch_rename:new name] - rename the branch\n"
+           "[ACTION:branch_details] - identity, since when, local only\n"
+           "[ACTION:branch_status] - counts of local records\n"
+           "[ACTION:production_record:product|quantity|unit|good or "
+           "rejected] - someone reported production output; only when "
+           "told, never invented; unit is piece, kg, g, liter, or box\n"
+           "[ACTION:production_today] - today's output\n"
+           "[ACTION:production_item_period:product|today or week or month] "
+           "- output of one product\n"
+           "[ACTION:production_report:today or week or month] - per-product "
+           "good/rejected totals\n"
+           "[ACTION:production_shift_report:today or week or month] - which "
+           "shift produced more\n"
+           "[ACTION:supplier_add:name|note] - add a supplier (note "
+           "optional, business description only)\n"
+           "[ACTION:supplier_update:id or name|new name] - rename a "
+           "supplier\n"
+           "[ACTION:supplier_deactivate:id or name] - deactivate a "
+           "supplier\n"
+           "[ACTION:supplier_list] - active suppliers\n"
+           "[ACTION:supplier_find:id or name] - one supplier's details\n"
+           "Appointments (dates must be concrete YYYY-MM-DD - resolve "
+           "'tomorrow' and weekday names yourself from the current date; "
+           "never guess an ambiguous date):\n"
+           "[ACTION:appointment_add:event|date|time|duration|note] - new "
+           "appointment; time is HH:MM 24-hour; duration in minutes, use "
+           "30 when unknown; note optional\n"
+           "[ACTION:appointment_today] - today's appointments in order\n"
+           "[ACTION:appointment_upcoming:week or month or all] - what is "
+           "coming\n"
+           "[ACTION:appointment_find:id or event] - one appointment's "
+           "details and status\n"
+           "[ACTION:appointment_cancel:id or event] / "
+           "[ACTION:appointment_complete:id or event] - change status, "
+           "never erase history\n"
+           "Customers (business descriptions only in notes - never phone "
+           "numbers, addresses, payment or personal data):\n"
+           "[ACTION:customer_add:name|note] / [ACTION:customer_update:id or "
+           "name|new name] / [ACTION:customer_deactivate:id or name] / "
+           "[ACTION:customer_list] / [ACTION:customer_find:id or name]\n"
+           "Reports:\n"
+           "[ACTION:weekly_report:week] - this week so far\n"
+           "[ACTION:weekly_report:previous] - the previous full week\n"
+           "[ACTION:weekly_report:custom|startDate|endDate] - a custom "
+           "range, dates as YYYY-MM-DD\n"
            "Never write a tag in normal conversation. If the request is just "
            "talk, answer normally with no tag.\n"
            "\n"
@@ -848,6 +962,1334 @@ std::string ExtractContent(const std::string& response) {
     std::size_t pos = response.find(key);
     if (pos == std::string::npos) return "";
     return JsonToString(response, pos + key.size());
+}
+
+// ---------------------------------------------------------------------------
+// shift organizer: voice notes, shared task list, reminders, handover file.
+// Plain text files next to the exe. Nothing leaves the machine. Staff work
+// only - never patient information.
+// ---------------------------------------------------------------------------
+
+void ShowBalloon(const std::string& text);
+std::string GenderFromName(const std::string& name);
+int ConfirmByVoice(const std::string& readback);
+
+std::string SanitizeLine(const std::string& text) {
+    std::string out;
+    out.reserve(text.size());
+    for (char c : text) {
+        if (c == '\n' || c == '\r' || c == '|') out += ' ';
+        else out += c;
+    }
+    std::string t = Trimmed(out);
+    if (t.size() > 200) t = t.substr(0, 200);
+    return t;
+}
+
+std::string TodayStamp() {
+    std::time_t t = std::time(nullptr);
+    std::tm local{};
+    localtime_s(&local, &t);
+    char buf[16];
+    std::strftime(buf, sizeof(buf), "%Y-%m-%d", &local);
+    return buf;
+}
+
+std::string ClockStamp() {
+    std::time_t t = std::time(nullptr);
+    std::tm local{};
+    localtime_s(&local, &t);
+    char buf[24];
+    std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M", &local);
+    return buf;
+}
+
+void AppendLine(const std::string& path, const std::string& line) {
+    std::ofstream out(path, std::ios::binary | std::ios::app);
+    out << line << "\n";
+}
+
+bool AppendVerified(const std::string& path, const std::string& line) {
+    std::ofstream out(path, std::ios::binary | std::ios::app);
+    out << line << "\n";
+    return out.good();
+}
+
+std::string NotesPath() { return ConfigDir() + "heka_notes.txt"; }
+std::string TasksPath() { return ConfigDir() + "heka_tasks.txt"; }
+std::string RemindersPath() { return ConfigDir() + "heka_reminders.txt"; }
+
+std::vector<std::string> FileLines(const std::string& path) {
+    std::vector<std::string> lines;
+    std::istringstream ss(ReadFileText(path));
+    std::string line;
+    while (std::getline(ss, line)) {
+        if (!line.empty()) lines.push_back(line);
+    }
+    return lines;
+}
+
+std::string HandoverPath() {
+    return ConfigDir() + "handover_" + TodayStamp() + ".txt";
+}
+
+// ---------------------------------------------------------------------------
+// inventory pack: if a stock.csv exists next to the exe, Heka keeps stock.
+// lines: name,quantity[,minimum]  e.g.  Paracetamol 500mg,12,5
+// ---------------------------------------------------------------------------
+
+struct StockItem {
+    std::string name;
+    int qty = 0;
+    int min_qty = 5;
+};
+
+std::string StockPath() { return ConfigDir() + "stock.csv"; }
+
+std::vector<StockItem> ReadStock() {
+    std::vector<StockItem> items;
+    for (const std::string& line : FileLines(StockPath())) {
+        std::size_t c1 = line.find(',');
+        if (c1 == std::string::npos) continue;
+        StockItem item;
+        item.name = Trimmed(line.substr(0, c1));
+        std::string rest = line.substr(c1 + 1);
+        std::size_t c2 = rest.find(',');
+        try {
+            item.qty = std::stoi(Trimmed(c2 == std::string::npos
+                                             ? rest
+                                             : rest.substr(0, c2)));
+            if (c2 != std::string::npos) {
+                item.min_qty = std::stoi(Trimmed(rest.substr(c2 + 1)));
+            }
+        } catch (...) {
+            continue;
+        }
+        if (!item.name.empty() && item.min_qty < 1) item.min_qty = 1;
+        if (!item.name.empty()) items.push_back(item);
+    }
+    return items;
+}
+
+// marks the Nth open task (1-based) as done; shared by voice and the board.
+// who = the worker's name when the tick came from their link (supervisor eyes)
+bool MarkTaskDone(int target, const std::string& who = "") {
+    if (target < 1) return false;
+    std::vector<std::string> lines = FileLines(TasksPath());
+    int seen = 0;
+    bool hit = false;
+    std::string out;
+    for (const std::string& line : lines) {
+        if (!hit && line.rfind("0|", 0) == 0) {
+            ++seen;
+            if (seen == target) {
+                out += "1|" + line.substr(2) +
+                       (who.empty() ? "" : " (by " + who + ")") + "\n";
+                hit = true;
+                continue;
+            }
+        }
+        out += line + "\n";
+    }
+    if (!hit) return false;
+    WriteFileText(TasksPath(), out);
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// money log: spoken sales and expenses, one CSV per month, and the owner's
+// daily briefing. Files only, offline, numbers the owner can verify.
+// ---------------------------------------------------------------------------
+
+std::string MoneyPath() {
+    return ConfigDir() + "money_" + TodayStamp().substr(0, 7) + ".csv";
+}
+
+void TodayMoney(int* cash_in, int* cash_out, int* entries) {
+    *cash_in = 0;
+    *cash_out = 0;
+    *entries = 0;
+    std::string today = TodayStamp();
+    for (const std::string& line : FileLines(MoneyPath())) {
+        if (line.rfind(today, 0) != 0) continue;
+        std::size_t c1 = line.find(',');
+        if (c1 == std::string::npos) continue;
+        std::size_t c2 = line.find(',', c1 + 1);
+        if (c2 == std::string::npos) continue;
+        std::size_t c3 = line.find(',', c2 + 1);
+        if (c3 == std::string::npos) continue;
+        std::string dir = line.substr(c1 + 1, c2 - c1 - 1);
+        int amount = 0;
+        try {
+            amount = std::stoi(Trimmed(line.substr(c2 + 1, c3 - c2 - 1)));
+        } catch (...) {
+            continue;
+        }
+        if (dir == "in") *cash_in += amount;
+        else if (dir == "out") *cash_out += amount;
+        else continue;
+        ++(*entries);
+    }
+}
+
+int CountLowStock() {
+    int count = 0;
+    for (const StockItem& item : ReadStock()) {
+        if (item.qty <= item.min_qty) ++count;
+    }
+    return count;
+}
+
+// the owner's daily briefing, spoken in one breath
+std::string DayBriefing() {
+    std::string s = "Here is the day. ";
+    std::vector<std::string> open;
+    for (const std::string& line : FileLines(TasksPath())) {
+        if (line.rfind("0|", 0) == 0) open.push_back(line.substr(2));
+    }
+    if (open.empty()) {
+        s += "No open tasks. ";
+    } else {
+        s += std::to_string(open.size()) + " open tasks, starting with " +
+             open[0] + ". ";
+    }
+    int cash_in = 0;
+    int cash_out = 0;
+    int entries = 0;
+    TodayMoney(&cash_in, &cash_out, &entries);
+    if (entries > 0) {
+        s += "Money today: " + std::to_string(cash_in) + " in, " +
+             std::to_string(cash_out) + " out. ";
+    }
+    int low = CountLowStock();
+    if (low > 0) {
+        s += std::to_string(low) + " items are running low - say what is "
+             "running low to hear them. ";
+    }
+    int upcoming = 0;
+    std::time_t now = std::time(nullptr);
+    std::string next_reminder;
+    for (const std::string& line : FileLines(RemindersPath())) {
+        std::size_t bar = line.find('|');
+        if (bar == std::string::npos) continue;
+        long long due = -1;
+        try {
+            due = std::stoll(line.substr(0, bar));
+        } catch (...) {
+            continue;
+        }
+        if (due <= static_cast<long long>(now)) continue;
+        ++upcoming;
+        if (next_reminder.empty())
+            next_reminder = line.substr(bar + 1);
+    }
+    if (upcoming > 0) {
+        s += std::to_string(upcoming) + " reminders coming, next: " +
+             next_reminder + ". ";
+    }
+    std::vector<std::string> handover = FileLines(HandoverPath());
+    if (!handover.empty()) {
+        s += "Today's handover has " + std::to_string(handover.size()) +
+             " notes. ";
+    }
+    return s;
+}
+
+// ---------------------------------------------------------------------------
+// waste & loss tracking (Feature 001): spoken, confirmed, CSV, read-only on
+// the board. Physical quantities only - never money, never stock deductions.
+// ---------------------------------------------------------------------------
+
+std::string WastePath() { return ConfigDir() + "waste_log.csv"; }
+
+std::string WasteStamp() {
+    std::time_t t = std::time(nullptr);
+    std::tm local{};
+    localtime_s(&local, &t);
+    char buf[32];
+    std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%S", &local);
+    return buf;
+}
+
+std::string ShiftFromClock() {
+    std::time_t t = std::time(nullptr);
+    std::tm local{};
+    localtime_s(&local, &t);
+    if (local.tm_hour < 12) return "morning";
+    if (local.tm_hour < 19) return "evening";
+    return "night";
+}
+
+std::string NumText(double v) {
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%.10g", v);
+    return buf;
+}
+
+struct WasteEntry {
+    std::string ts;
+    std::string item;
+    double qty = 0;
+    std::string unit;
+    std::string reason;
+    std::string shift;
+};
+
+std::time_t WasteDate(const std::string& ts) {
+    int y = 0;
+    int m = 0;
+    int d = 0;
+    if (std::sscanf(ts.c_str(), "%d-%d-%d", &y, &m, &d) != 3) return 0;
+    std::tm t{};
+    t.tm_year = y - 1900;
+    t.tm_mon = m - 1;
+    t.tm_mday = d;
+    return std::mktime(&t);
+}
+
+std::vector<WasteEntry> ReadWaste() {
+    std::vector<WasteEntry> entries;
+    for (const std::string& line : FileLines(WastePath())) {
+        std::size_t c1 = line.find(',');
+        if (c1 == std::string::npos) continue;
+        std::size_t c2 = line.find(',', c1 + 1);
+        if (c2 == std::string::npos) continue;
+        std::size_t c3 = line.find(',', c2 + 1);
+        if (c3 == std::string::npos) continue;
+        std::size_t c5 = line.rfind(',');
+        if (c5 == std::string::npos || c5 <= c3) continue;
+        WasteEntry e;
+        e.ts = line.substr(0, c1);
+        e.item = line.substr(c1 + 1, c2 - c1 - 1);
+        try {
+            e.qty = std::stod(line.substr(c2 + 1, c3 - c2 - 1));
+        } catch (...) {
+            continue;
+        }
+        e.unit = line.substr(c3 + 1, c5 - c3 - 1);
+        std::size_t c4 = line.find(',', c3 + 1);
+        e.reason = (c4 == std::string::npos || c4 >= c5)
+                       ? line.substr(c3 + 1, c5 - c3 - 1)
+                       : line.substr(c4 + 1, c5 - c4 - 1);
+        e.shift = line.substr(c5 + 1);
+        if (e.item.empty() || e.qty <= 0) continue;
+        entries.push_back(e);
+    }
+    return entries;
+}
+
+std::vector<WasteEntry> WasteInPeriod(const std::vector<WasteEntry>& all,
+                                      const std::string& period) {
+    if (period == "all") return all;
+    std::time_t now = std::time(nullptr);
+    std::time_t cutoff = 0;
+    if (period == "week") cutoff = now - 6 * 86400;
+    else if (period == "month") cutoff = now - 29 * 86400;
+    else cutoff = now - 86400;  // today: from yesterday midnight-ish
+    std::vector<WasteEntry> out;
+    for (const WasteEntry& e : all) {
+        std::time_t d = WasteDate(e.ts);
+        if (period == "today") {
+            if (e.ts.rfind(TodayStamp(), 0) == 0) out.push_back(e);
+        } else if (d >= cutoff) {
+            out.push_back(e);
+        }
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Batch 002: branch identity (002), production tracking (003), supplier
+// records (004). All offline, plain CSV, voice-confirmed, board read-only.
+// ---------------------------------------------------------------------------
+
+std::string BranchPath() { return ConfigDir() + "branch_profile.csv"; }
+
+bool ReadBranch(std::string* id, std::string* name, std::string* created) {
+    std::string line = Trimmed(ReadFileText(BranchPath()));
+    if (line.empty()) return false;
+    std::size_t c1 = line.find(',');
+    if (c1 == std::string::npos) return false;
+    std::size_t c2 = line.find(',', c1 + 1);
+    *id = line.substr(0, c1);
+    *name = (c2 == std::string::npos) ? line.substr(c1 + 1)
+                                      : line.substr(c1 + 1, c2 - c1 - 1);
+    *created = (c2 == std::string::npos) ? "" : line.substr(c2 + 1);
+    return !id->empty();
+}
+
+std::string BranchId() {
+    std::string id;
+    std::string name;
+    std::string created;
+    ReadBranch(&id, &name, &created);
+    return id;
+}
+
+std::string BranchColumn() {
+    std::string id = BranchId();
+    return id.empty() ? "unknown" : id;
+}
+
+std::string NewId(const char* prefix) {
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%s-%04X", prefix,
+                  std::rand() % 0xFFFF);
+    return buf;
+}
+
+std::vector<std::string> CsvSplit(const std::string& line) {
+    std::vector<std::string> parts;
+    std::size_t start = 0;
+    for (;;) {
+        std::size_t c = line.find(',', start);
+        parts.push_back(c == std::string::npos
+                            ? line.substr(start)
+                            : line.substr(start, c - start));
+        if (c == std::string::npos) break;
+        start = c + 1;
+    }
+    return parts;
+}
+
+std::string CsvSafe(std::string s) {
+    for (char& c : s) {
+        if (c == ',') c = ' ';
+    }
+    return s;
+}
+
+std::string ProductionPath() {
+    return ConfigDir() + "production_log.csv";
+}
+
+struct ProductionEntry {
+    std::string ts;
+    std::string branch;
+    std::string product;
+    double qty = 0;
+    std::string unit;
+    std::string quality;
+    std::string shift;
+};
+
+std::vector<ProductionEntry> ReadProduction() {
+    std::vector<ProductionEntry> entries;
+    for (const std::string& line : FileLines(ProductionPath())) {
+        std::vector<std::string> p = CsvSplit(line);
+        if (p.size() < 7) continue;
+        ProductionEntry e;
+        e.ts = p[0];
+        e.branch = p[1];
+        e.product = p[2];
+        try {
+            e.qty = std::stod(p[3]);
+        } catch (...) {
+            continue;
+        }
+        e.unit = p[4];
+        e.quality = p[5];
+        e.shift = p[6];
+        if (e.product.empty() || e.qty <= 0) continue;
+        entries.push_back(e);
+    }
+    return entries;
+}
+
+std::string SupplierPath() { return ConfigDir() + "supplier_log.csv"; }
+
+struct SupplierEvent {
+    std::string ts;
+    std::string branch;
+    std::string event;
+    std::string id;
+    std::string name;
+    std::string note;
+};
+
+std::vector<SupplierEvent> ReadSupplierEvents(const std::string& path) {
+    std::vector<SupplierEvent> events;
+    for (const std::string& line : FileLines(path)) {
+        std::vector<std::string> p = CsvSplit(line);
+        if (p.size() < 6) continue;
+        SupplierEvent e;
+        e.ts = p[0];
+        e.branch = p[1];
+        e.event = p[2];
+        e.id = p[3];
+        e.name = p[4];
+        e.note = p[5];
+        events.push_back(e);
+    }
+    return events;
+}
+
+// generic event-history party log: suppliers (004), customers (006)
+struct PartyState {
+    std::string id;
+    std::string name;
+    std::string note;
+    std::string status = "active";
+    std::string added;
+};
+
+std::vector<PartyState> ResolvePartyLog(const std::string& path) {
+    std::vector<PartyState> states;
+    for (const SupplierEvent& e : ReadSupplierEvents(path)) {
+        PartyState* s = nullptr;
+        for (PartyState& st : states) {
+            if (st.id == e.id) {
+                s = &st;
+                break;
+            }
+        }
+        if (e.event == "ADD" && !s) {
+            PartyState n;
+            n.id = e.id;
+            n.name = e.name;
+            n.note = e.note;
+            n.added = e.ts;
+            states.push_back(n);
+            continue;
+        }
+        if (!s) continue;
+        if (e.event == "UPDATE") {
+            if (!e.name.empty()) s->name = e.name;
+            if (!e.note.empty()) s->note = e.note;
+        } else if (e.event == "DEACTIVATE") {
+            s->status = "inactive";
+        }
+    }
+    return states;
+}
+
+bool PartyIdTaken(const std::string& path, const std::string& id) {
+    for (const SupplierEvent& e : ReadSupplierEvents(path)) {
+        if (e.id == id) return true;
+    }
+    return false;
+}
+
+std::string FreshPartyId(const std::string& path, const char* prefix) {
+    for (int attempt = 0; attempt < 64; ++attempt) {
+        std::string id = NewId(prefix);
+        if (!PartyIdTaken(path, id)) return id;
+    }
+    return NewId(prefix);
+}
+
+using SupplierState = PartyState;
+
+std::vector<SupplierState> ResolveSuppliers() {
+    return ResolvePartyLog(SupplierPath());
+}
+
+std::string FreshSupplierId() {
+    return FreshPartyId(SupplierPath(), "SUP");
+}
+
+std::string CustomerPath() { return ConfigDir() + "customer_log.csv"; }
+
+std::vector<PartyState> ResolveCustomers() {
+    return ResolvePartyLog(CustomerPath());
+}
+
+std::string FreshCustomerId() {
+    return FreshPartyId(CustomerPath(), "CUS");
+}
+
+// ---------------------------------------------------------------------------
+// appointments (005): event history ADD/CANCEL/COMPLETE, resolved like the
+// party logs. Dates YYYY-MM-DD, times HH:MM 24h, confirmed by voice.
+// ---------------------------------------------------------------------------
+
+std::string AppointmentPath() { return ConfigDir() + "appointments.csv"; }
+
+struct AppointmentState {
+    std::string id;
+    std::string event;
+    std::string branch = "unknown";
+    std::string date;
+    std::string time;
+    int duration = 30;
+    std::string note;
+    std::string status = "ACTIVE";
+    std::string added;
+};
+
+std::vector<AppointmentState> ResolveAppointments() {
+    std::vector<AppointmentState> states;
+    for (const std::string& line : FileLines(AppointmentPath())) {
+        std::vector<std::string> p = CsvSplit(line);
+        AppointmentState* s = nullptr;
+        for (AppointmentState& st : states) {
+            if (st.id == p[1]) {
+                s = &st;
+                break;
+            }
+        }
+        if (p[2] == "ADD" && !s) {
+            AppointmentState n;
+            n.id = p[1];
+            n.event = p[3];
+            std::size_t off = 4;
+            if (p.size() >= 9) {
+                n.branch = p[off++];
+            }
+            if (p.size() < off + 5) continue;
+            n.date = p[off];
+            n.time = p[off + 1];
+            try {
+                n.duration = std::stoi(p[off + 2]);
+            } catch (...) {
+                n.duration = 30;
+            }
+            n.note = p[off + 3];
+            n.status = p[off + 4];
+            n.added = p[0];
+            states.push_back(n);
+        } else if (s) {
+            if (p[2] == "CANCEL") s->status = "CANCELLED";
+            else if (p[2] == "COMPLETE") s->status = "COMPLETED";
+        }
+    }
+    return states;
+}
+
+bool ValidDateText(const std::string& d) {
+    if (d.size() != 10) return false;
+    int y = 0;
+    int m = 0;
+    int day = 0;
+    if (std::sscanf(d.c_str(), "%d-%d-%d", &y, &m, &day) != 3) return false;
+    if (m < 1 || m > 12 || day < 1 || day > 31) return false;
+    std::time_t t = WasteDate(d);
+    if (t == 0) return false;
+    std::tm l{};
+    localtime_s(&l, &t);
+    char buf[16];
+    std::strftime(buf, sizeof(buf), "%Y-%m-%d", &l);
+    return d == buf;
+}
+
+bool ValidTimeText(const std::string& t) {
+    if (t.size() != 5) return false;
+    int h = 0;
+    int m = 0;
+    if (std::sscanf(t.c_str(), "%d:%d", &h, &m) != 2) return false;
+    return h >= 0 && h <= 23 && m >= 0 && m <= 59;
+}
+
+std::time_t AppointmentWhen(const AppointmentState& a) {
+    int h = 0;
+    int m = 0;
+    std::sscanf(a.time.c_str(), "%d:%d", &h, &m);
+    return WasteDate(a.date) + h * 3600 + m * 60;
+}
+
+std::time_t MondayOfWeek() {
+    std::time_t now = std::time(nullptr);
+    std::tm l{};
+    localtime_s(&l, &now);
+    int back = (l.tm_wday + 6) % 7;
+    std::tm mon = l;
+    mon.tm_hour = 0;
+    mon.tm_min = 0;
+    mon.tm_sec = 0;
+    mon.tm_mday -= back;
+    return std::mktime(&mon);
+}
+
+// ---------------------------------------------------------------------------
+// weekly spoken report (007): aggregates the records Heka already keeps.
+// Never invents figures; missing data is spoken as missing, never as zero.
+// ---------------------------------------------------------------------------
+
+void MoneyInRange(std::time_t start, std::time_t end, double* cash_in,
+                  double* cash_out, int* entries) {
+    *cash_in = 0;
+    *cash_out = 0;
+    *entries = 0;
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA((ConfigDir() + "money_*.csv").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        for (const std::string& line :
+             FileLines(ConfigDir() + fd.cFileName)) {
+            if (line.size() < 11) continue;
+            std::time_t t = WasteDate(line.substr(0, 10));
+            if (t < start || t > end) continue;
+            std::size_t c1 = line.find(',');
+            if (c1 == std::string::npos) continue;
+            std::size_t c2 = line.find(',', c1 + 1);
+            if (c2 == std::string::npos) continue;
+            std::size_t c3 = line.find(',', c2 + 1);
+            if (c3 == std::string::npos) continue;
+            double amount = 0;
+            try {
+                amount = std::stod(line.substr(c2 + 1, c3 - c2 - 1));
+            } catch (...) {
+                continue;
+            }
+            if (line.substr(c1 + 1, c2 - c1 - 1) == "in") *cash_in += amount;
+            else *cash_out += amount;
+            ++(*entries);
+        }
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+}
+
+bool InRange(const std::string& ts, std::time_t start, std::time_t end) {
+    std::time_t t = WasteDate(ts.substr(0, 10));
+    return t >= start && t <= end;
+}
+
+std::string WeeklySpokenReport(std::time_t start, std::time_t end,
+                               const std::string& label) {
+    std::string s = "The report for " + label + ". ";
+    std::vector<std::string> tasks = FileLines(TasksPath());
+    if (tasks.empty()) {
+        s += "Tasks: no recorded tasks. ";
+    } else {
+        int done = 0;
+        int open = 0;
+        for (const std::string& line : tasks) {
+            if (line.rfind("0|", 0) == 0) ++open;
+            else if (line.rfind("1|", 0) == 0) ++done;
+        }
+        s += "Tasks: " + std::to_string(done) + " done, " +
+             std::to_string(open) + " still open. ";
+    }
+    double cash_in = 0;
+    double cash_out = 0;
+    int money_entries = 0;
+    MoneyInRange(start, end, &cash_in, &cash_out, &money_entries);
+    if (money_entries == 0) {
+        s += "Money: no recorded money. ";
+    } else {
+        s += "Money: " + NumText(cash_in) + " in, " + NumText(cash_out) +
+             " out, net " + NumText(cash_in - cash_out) + ". ";
+    }
+    std::vector<WasteEntry> waste_all = ReadWaste();
+    std::vector<WasteEntry> waste;
+    for (const WasteEntry& e : waste_all) {
+        if (InRange(e.ts, start, end)) waste.push_back(e);
+    }
+    if (waste.empty()) {
+        s += "Waste: no recorded waste. ";
+    } else {
+        std::vector<std::string> reasons;
+        std::vector<int> counts;
+        for (const WasteEntry& e : waste) {
+            bool found = false;
+            for (std::size_t i = 0; i < reasons.size(); ++i) {
+                if (Lower(reasons[i]) == Lower(e.reason)) {
+                    ++counts[i];
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                reasons.push_back(e.reason);
+                counts.push_back(1);
+            }
+        }
+        std::size_t best = 0;
+        for (std::size_t i = 1; i < reasons.size(); ++i) {
+            if (counts[i] > counts[best]) best = i;
+        }
+        s += "Waste: " + std::to_string(waste.size()) + " records, most "
+             "commonly because of " + reasons[best] + ". ";
+    }
+    std::vector<ProductionEntry> prod_all = ReadProduction();
+    double good = 0;
+    double rejected = 0;
+    int prod_count = 0;
+    for (const ProductionEntry& e : prod_all) {
+        if (!InRange(e.ts, start, end)) continue;
+        ++prod_count;
+        if (e.quality == "good") good += e.qty;
+        else rejected += e.qty;
+    }
+    if (prod_count == 0) {
+        s += "Production: no recorded production. ";
+    } else {
+        s += "Production: " + NumText(good) + " good, " + NumText(rejected) +
+             " rejected. ";
+    }
+    int active_suppliers = 0;
+    for (const PartyState& p : ResolveSuppliers()) {
+        if (p.status == "active") ++active_suppliers;
+    }
+    s += "Suppliers: " +
+         (active_suppliers
+              ? std::to_string(active_suppliers) + " active."
+              : std::string("none active."));
+    int active_customers = 0;
+    for (const PartyState& p : ResolveCustomers()) {
+        if (p.status == "active") ++active_customers;
+    }
+    s += " Customers: " +
+         (active_customers ? std::to_string(active_customers) + " active."
+                           : std::string("none active."));
+    int completed = 0;
+    int cancelled = 0;
+    int upcoming = 0;
+    std::time_t now = std::time(nullptr);
+    for (const AppointmentState& a : ResolveAppointments()) {
+        if (a.status == "COMPLETED" && InRange(a.date, start, end)) ++completed;
+        else if (a.status == "CANCELLED" && InRange(a.date, start, end)) ++cancelled;
+        else if (a.status == "ACTIVE" && AppointmentWhen(a) >= now) ++upcoming;
+    }
+    if (completed || cancelled || upcoming) {
+        s += " Appointments: " + std::to_string(completed) + " completed, " +
+             std::to_string(cancelled) + " cancelled, " +
+             std::to_string(upcoming) + " upcoming.";
+    } else {
+        s += " Appointments: none recorded.";
+    }
+    return s;
+}
+
+// checks due reminders every few seconds and speaks them out loud
+// ---------------------------------------------------------------------------
+// automatic daily backup: every data file copied to backup\<date>\ at boot.
+// The owner trusts Heka with business records; losing them is losing him.
+// ---------------------------------------------------------------------------
+
+void BackupOne(const std::string& dir, const std::string& name) {
+    std::string src = ConfigDir() + name;
+    std::string data = ReadFileText(src);
+    if (data.empty()) return;
+    WriteFileText(dir + name, data);
+}
+
+void DailyBackup() {
+    std::string root = ConfigDir() + "backup";
+    CreateDirectoryA(root.c_str(), nullptr);
+    std::string dir = root + "\\" + TodayStamp();
+    CreateDirectoryA(dir.c_str(), nullptr);
+    BackupOne(dir, "soul.ini");
+    BackupOne(dir, "brand.ini");
+    BackupOne(dir, "stock.csv");
+    BackupOne(dir, "heka_notes.txt");
+    BackupOne(dir, "heka_tasks.txt");
+    BackupOne(dir, "heka_reminders.txt");
+    BackupOne(dir, "waste_log.csv");
+    BackupOne(dir, "branch_profile.csv");
+    BackupOne(dir, "production_log.csv");
+    BackupOne(dir, "supplier_log.csv");
+    BackupOne(dir, "appointments.csv");
+    BackupOne(dir, "customer_log.csv");
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA((ConfigDir() + "handover_*.txt").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            BackupOne(dir, fd.cFileName);
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+    h = FindFirstFileA((ConfigDir() + "money_*.csv").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            BackupOne(dir, fd.cFileName);
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+}
+
+DWORD WINAPI ReminderThread(LPVOID) {
+    for (;;) {
+        Sleep(4000);
+        std::vector<std::string> lines = FileLines(RemindersPath());
+        if (lines.empty()) continue;
+        std::time_t now = std::time(nullptr);
+        std::string keep;
+        bool changed = false;
+        for (const std::string& line : lines) {
+            std::size_t bar = line.find('|');
+            if (bar == std::string::npos) continue;
+            long long due = -1;
+            try {
+                due = std::stoll(line.substr(0, bar));
+            } catch (...) {
+                continue;
+            }
+            std::string text = line.substr(bar + 1);
+            if (due <= static_cast<long long>(now)) {
+                SpeakAs("Reminder: " + text, "heka_reminder.wav");
+                ShowBalloon("Reminder: " + text);
+                changed = true;
+            } else {
+                keep += line + "\n";
+            }
+        }
+        if (changed) WriteFileText(RemindersPath(), keep);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// the LAN board: every phone on the shop's own Wi-Fi is a window onto the
+// work. Read-only plus ticking a task done — the voice stays the only door
+// for adding things. Answers only on the local network; nothing leaves it.
+// brand.ini (name, color, logo) dresses the board as the client's own.
+// ---------------------------------------------------------------------------
+
+struct Brand {
+    std::string name = "Heka";
+    std::string color = "#D6AD55";
+    std::string logo;
+};
+
+Brand LoadBrand() {
+    Brand b;
+    std::string raw = ReadFileText(ConfigDir() + "brand.ini");
+    std::string name = ConfigValue(raw, "name");
+    if (!name.empty()) b.name = SanitizeLine(name);
+    std::string color = ConfigValue(raw, "color");
+    if (color.size() == 7 && color[0] == '#') {
+        bool ok = true;
+        for (std::size_t i = 1; i < color.size(); ++i) {
+            if (!std::isxdigit(static_cast<unsigned char>(color[i]))) ok = false;
+        }
+        if (ok) b.color = color;
+    }
+    std::string logo = ConfigValue(raw, "logo");
+    if (!logo.empty()) b.logo = SanitizeLine(logo);
+    return b;
+}
+
+std::string HtmlEscape(const std::string& s) {
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (char c : s) {
+        switch (c) {
+            case '&':  out += "&amp;";  break;
+            case '<':  out += "&lt;";   break;
+            case '>':  out += "&gt;";   break;
+            case '"':  out += "&quot;"; break;
+            case '\'': out += "&#39;";  break;
+            default:   out += c;
+        }
+    }
+    return out;
+}
+
+std::string QueryParam(const std::string& query, const std::string& key) {
+    std::size_t start = 0;
+    for (;;) {
+        std::size_t amp = query.find('&', start);
+        std::string part = query.substr(
+            start, amp == std::string::npos ? std::string::npos : amp - start);
+        if (part.rfind(key + "=", 0) == 0) {
+            std::string v = part.substr(key.size() + 1);
+            std::string out;
+            for (std::size_t i = 0; i < v.size(); ++i) {
+                if (v[i] == '%' && i + 2 < v.size()) {
+                    out += static_cast<char>(
+                        std::strtol(v.substr(i + 1, 2).c_str(), nullptr, 16));
+                    i += 2;
+                } else if (v[i] == '+') {
+                    out += ' ';
+                } else {
+                    out += v[i];
+                }
+            }
+            return out;
+        }
+        if (amp == std::string::npos) return "";
+        start = amp + 1;
+    }
+}
+
+std::string BoardPage(const std::string& who) {
+    Brand brand = LoadBrand();
+    std::string who_q;
+    for (char c : who) who_q += (c == ' ') ? "%20" : std::string(1, c);
+    std::string page;
+    page += "<!DOCTYPE html><html><head><meta charset=\"utf-8\">";
+    page += "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">";
+    page += "<title>" + HtmlEscape(brand.name) + "</title><style>";
+    page += ":root{--accent:" + brand.color + "}";
+    page += "body{background:#080B12;color:#E9EDF5;font-family:Segoe UI,sans-serif;margin:0;padding:16px;max-width:640px;margin-inline:auto}";
+    page += "h1{color:var(--accent);font-size:22px;margin:8px 0 2px}h2{color:#36D6CB;font-size:15px;margin:18px 0 6px;letter-spacing:1px;text-transform:uppercase}";
+    page += ".card{background:#101722;border:1px solid #1d2a3d;border-radius:10px;padding:10px 12px;margin:6px 0}";
+    page += ".muted{color:#8491A3;font-size:13px}a{color:var(--accent);text-decoration:none}";
+    page += "img.logo{height:56px;max-width:180px;object-fit:contain;display:block;margin-bottom:8px}";
+    page += "</style></head><body>";
+    if (!brand.logo.empty())
+        page += "<img class=\"logo\" src=\"/logo\" alt=\"\">";
+    page += "<h1>" + HtmlEscape(brand.name) + "</h1><div class=\"muted\">" +
+            HtmlEscape(TodayStamp()) + " &middot; the board of the work" +
+            (who.empty() ? "" : " &middot; " + HtmlEscape(who)) + "</div>";
+
+    page += "<h2>Open tasks</h2>";
+    int n = 0;
+    for (const std::string& line : FileLines(TasksPath())) {
+        if (line.rfind("0|", 0) != 0) continue;
+        ++n;
+        page += "<div class=\"card\">" + std::to_string(n) + ". " +
+                HtmlEscape(line.substr(2)) + " &nbsp;<a href=\"/done?n=" +
+                std::to_string(n) +
+                (who_q.empty() ? "" : "&who=" + who_q) + "\">done</a></div>";
+    }
+    if (n == 0) page += "<div class=\"card muted\">Nothing open.</div>";
+
+    page += "<h2>Reminders</h2>";
+    {
+        std::time_t now = std::time(nullptr);
+        int count = 0;
+        for (const std::string& line : FileLines(RemindersPath())) {
+            std::size_t bar = line.find('|');
+            if (bar == std::string::npos) continue;
+            long long due = -1;
+            try {
+                due = std::stoll(line.substr(0, bar));
+            } catch (...) {
+                continue;
+            }
+            if (due <= static_cast<long long>(now)) continue;
+            std::tm local{};
+            std::time_t t = static_cast<std::time_t>(due);
+            localtime_s(&local, &t);
+            char when[24];
+            std::strftime(when, sizeof(when), "%H:%M", &local);
+            ++count;
+            page += "<div class=\"card\"><b>" + std::string(when) +
+                    "</b> &mdash; " + HtmlEscape(line.substr(bar + 1)) +
+                    "</div>";
+        }
+        if (count == 0)
+            page += "<div class=\"card muted\">Nothing coming up.</div>";
+    }
+
+    page += "<h2>Today's handover</h2>";
+    {
+        std::vector<std::string> lines = FileLines(HandoverPath());
+        if (lines.empty())
+            page += "<div class=\"card muted\">Empty.</div>";
+        for (const std::string& line : lines)
+            page += "<div class=\"card\">" + HtmlEscape(line) + "</div>";
+    }
+
+    page += "<h2>Last notes</h2>";
+    {
+        std::vector<std::string> lines = FileLines(NotesPath());
+        if (lines.empty()) page += "<div class=\"card muted\">None.</div>";
+        std::size_t start = lines.size() > 15 ? lines.size() - 15 : 0;
+        for (std::size_t i = start; i < lines.size(); ++i)
+            page += "<div class=\"card\">" + HtmlEscape(lines[i]) + "</div>";
+    }
+
+    page += "<h2>Running low</h2>";
+    {
+        std::vector<StockItem> items = ReadStock();
+        if (items.empty())
+            page += "<div class=\"card muted\">No stock list on this machine.</div>";
+        int count = 0;
+        for (const StockItem& item : items) {
+            if (item.qty > item.min_qty) continue;
+            ++count;
+            page += "<div class=\"card\">" + HtmlEscape(item.name) +
+                    " &mdash; <b>" + std::to_string(item.qty) +
+                    "</b> left (min " + std::to_string(item.min_qty) +
+                    ")</div>";
+        }
+        if (count == 0 && !items.empty())
+            page += "<div class=\"card muted\">Shelves are healthy.</div>";
+    }
+
+    page += "<h2>Waste</h2>";
+    {
+        std::vector<WasteEntry> entries = ReadWaste();
+        if (entries.empty()) {
+            page += "<div class=\"card muted\">No waste recorded.</div>";
+        } else {
+            std::vector<std::string> periods = {"today", "week"};
+            for (const std::string& p : periods) {
+                std::vector<WasteEntry> in = WasteInPeriod(entries, p);
+                std::vector<std::string> units;
+                std::vector<double> sums;
+                for (const WasteEntry& e : in) {
+                    bool found = false;
+                    for (std::size_t i = 0; i < units.size(); ++i) {
+                        if (units[i] == e.unit) {
+                            sums[i] += e.qty;
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found) {
+                        units.push_back(e.unit);
+                        sums.push_back(e.qty);
+                    }
+                }
+                std::string spoken;
+                for (std::size_t i = 0; i < units.size() && i < 3; ++i) {
+                    spoken += NumText(sums[i]) + " " + units[i];
+                    if (i + 1 < units.size() && i < 2) spoken += " + ";
+                }
+                page += "<div class=\"card\"><b>" + HtmlEscape(p) +
+                        ":</b> " + (spoken.empty() ? "0" : spoken) + "</div>";
+            }
+            page += "<div class=\"muted\" style=\"margin:4px 0\">Recent records</div>";
+            std::size_t start =
+                entries.size() > 5 ? entries.size() - 5 : 0;
+            for (std::size_t i = entries.size(); i > start; --i) {
+                const WasteEntry& e = entries[i - 1];
+                page += "<div class=\"card\">" + HtmlEscape(e.item) +
+                        " &mdash; <b>" + NumText(e.qty) + " " +
+                        HtmlEscape(e.unit) + "</b> &middot; " +
+                        HtmlEscape(e.reason) + " &middot; " +
+                        HtmlEscape(e.shift) + "</div>";
+            }
+        }
+    }
+
+    page += "<h2>Production</h2>";
+    {
+        std::vector<ProductionEntry> entries = ReadProduction();
+        if (entries.empty()) {
+            page += "<div class=\"card muted\">No production recorded.</div>";
+        } else {
+            std::vector<ProductionEntry> today;
+            for (const ProductionEntry& e : entries) {
+                if (e.ts.rfind(TodayStamp(), 0) == 0) today.push_back(e);
+            }
+            double good = 0;
+            double rejected = 0;
+            for (const ProductionEntry& e : today) {
+                if (e.quality == "good") good += e.qty;
+                else rejected += e.qty;
+            }
+            page += "<div class=\"card\"><b>Today:</b> " + NumText(good) +
+                    " good &middot; " + NumText(rejected) + " rejected</div>";
+            page += "<div class=\"muted\" style=\"margin:4px 0\">Recent</div>";
+            std::size_t start =
+                entries.size() > 3 ? entries.size() - 3 : 0;
+            for (std::size_t i = entries.size(); i > start; --i) {
+                const ProductionEntry& e = entries[i - 1];
+                page += "<div class=\"card\">" + HtmlEscape(e.product) +
+                        " &mdash; <b>" + NumText(e.qty) + " " +
+                        HtmlEscape(e.unit) + "</b> " + e.quality + " &middot; " +
+                        e.shift + " shift</div>";
+            }
+        }
+    }
+
+    page += "<h2>Suppliers</h2>";
+    {
+        std::vector<SupplierState> states = ResolveSuppliers();
+        int active = 0;
+        for (const SupplierState& s : states) {
+            if (s.status != "active") continue;
+            ++active;
+            page += "<div class=\"card\">" + HtmlEscape(s.name) +
+                    " &middot; " + HtmlEscape(s.id) +
+                    (s.note.empty()
+                         ? ""
+                         : " &middot; <span class=\"muted\">" +
+                               HtmlEscape(s.note) + "</span>") +
+                    "</div>";
+        }
+        if (active == 0)
+            page += "<div class=\"card muted\">No active suppliers.</div>";
+    }
+
+    page += "<h2>Appointments</h2>";
+    {
+        std::vector<AppointmentState> states = ResolveAppointments();
+        std::vector<AppointmentState> today;
+        std::vector<AppointmentState> coming;
+        std::time_t now = std::time(nullptr);
+        for (const AppointmentState& a : states) {
+            if (a.status != "ACTIVE") continue;
+            if (a.date == TodayStamp()) today.push_back(a);
+            else if (AppointmentWhen(a) >= now) coming.push_back(a);
+        }
+        for (std::size_t i = 0; i + 1 < today.size(); ++i) {
+            for (std::size_t j = i + 1; j < today.size(); ++j) {
+                if (today[j].time < today[i].time) std::swap(today[i], today[j]);
+            }
+        }
+        for (std::size_t i = 0; i + 1 < coming.size(); ++i) {
+            for (std::size_t j = i + 1; j < coming.size(); ++j) {
+                if (AppointmentWhen(coming[j]) < AppointmentWhen(coming[i]))
+                    std::swap(coming[i], coming[j]);
+            }
+        }
+        if (today.empty() && coming.empty())
+            page += "<div class=\"card muted\">No appointments.</div>";
+        for (const AppointmentState& a : today)
+            page += "<div class=\"card\"><b>Today " + a.time + "</b> &mdash; " +
+                    HtmlEscape(a.event) + "</div>";
+        for (std::size_t i = 0; i < coming.size() && i < 4; ++i)
+            page += "<div class=\"card\"><b>" + coming[i].date + " " +
+                    coming[i].time + "</b> &mdash; " +
+                    HtmlEscape(coming[i].event) + "</div>";
+    }
+
+    page += "<h2>Customers</h2>";
+    {
+        int active = 0;
+        for (const PartyState& s : ResolveCustomers()) {
+            if (s.status != "active") continue;
+            ++active;
+            page += "<div class=\"card\">" + HtmlEscape(s.name) +
+                    " &middot; " + HtmlEscape(s.id) +
+                    (s.note.empty()
+                         ? ""
+                         : " &middot; <span class=\"muted\">" +
+                               HtmlEscape(s.note) + "</span>") +
+                    "</div>";
+        }
+        if (active == 0)
+            page += "<div class=\"card muted\">No active customers.</div>";
+    }
+
+    page += "<h2>Weekly report</h2>";
+    {
+        std::time_t start = MondayOfWeek();
+        std::time_t end = std::time(nullptr);
+        double cash_in = 0;
+        double cash_out = 0;
+        int money_entries = 0;
+        MoneyInRange(start, end, &cash_in, &cash_out, &money_entries);
+        int done = 0;
+        int open = 0;
+        for (const std::string& line : FileLines(TasksPath())) {
+            if (line.rfind("0|", 0) == 0) ++open;
+            else if (line.rfind("1|", 0) == 0) ++done;
+        }
+        std::vector<WasteEntry> waste_all = ReadWaste();
+        int waste_count = 0;
+        for (const WasteEntry& e : waste_all) {
+            if (InRange(e.ts, start, end)) ++waste_count;
+        }
+        double good = 0;
+        double rejected = 0;
+        for (const ProductionEntry& e : ReadProduction()) {
+            if (InRange(e.ts, start, end)) {
+                if (e.quality == "good") good += e.qty;
+                else rejected += e.qty;
+            }
+        }
+        page += "<div class=\"card muted\">Week so far</div>";
+        page += "<div class=\"card\">Tasks: <b>" + std::to_string(done) +
+                "</b> done, " + std::to_string(open) + " open</div>";
+        page += "<div class=\"card\">Money: <b>" + NumText(cash_in) +
+                "</b> in, " + NumText(cash_out) + " out, net " +
+                NumText(cash_in - cash_out) + "</div>";
+        page += "<div class=\"card\">Waste: " +
+                std::to_string(waste_count) + " records</div>";
+        page += "<div class=\"card\">Production: " + NumText(good) +
+                " good, " + NumText(rejected) + " rejected</div>";
+    }
+
+    page += "<div class=\"muted\" style=\"margin-top:24px\">Heka runs on this machine only. "
+            "This page answers on the local network and nothing leaves the building.</div>";
+    page += "</body></html>";
+    return page;
+}
+
+void ServeBoard() {
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return;
+    SOCKET listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (listener == INVALID_SOCKET) return;
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(8318);
+    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    if (bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) !=
+            0 ||
+        listen(listener, 4) != 0) {
+        closesocket(listener);
+        return;
+    }
+    for (;;) {
+        SOCKET client = accept(listener, nullptr, nullptr);
+        if (client == INVALID_SOCKET) {
+            Sleep(500);
+            continue;
+        }
+        char req[2048] = {0};
+        recv(client, req, sizeof(req) - 1, 0);
+        std::string request(req);
+        std::string response;
+        std::size_t sp1 = request.find(' ');
+        std::size_t sp2 =
+            sp1 == std::string::npos ? std::string::npos
+                                     : request.find(' ', sp1 + 1);
+        std::string path =
+            (sp1 == std::string::npos || sp2 == std::string::npos)
+                ? "/"
+                : request.substr(sp1 + 1, sp2 - sp1 - 1);
+        std::string route = path;
+        std::string query;
+        std::size_t qm = path.find('?');
+        if (qm != std::string::npos) {
+            route = path.substr(0, qm);
+            query = path.substr(qm + 1);
+        }
+        std::string who = SanitizeLine(QueryParam(query, "who"));
+        if (who.size() > 32) who = who.substr(0, 32);
+        if (route == "/done") {
+            std::string nv = QueryParam(query, "n");
+            if (nv.empty()) nv = query;
+            int target = 0;
+            try {
+                target = std::stoi(Trimmed(nv));
+            } catch (...) {
+                target = 0;
+            }
+            MarkTaskDone(target, who);
+            std::string back = "/";
+            if (!who.empty()) {
+                back += "?who=";
+                for (char c : who)
+                    back += (c == ' ') ? "%20" : std::string(1, c);
+            }
+            response = "HTTP/1.0 303 See Other\r\nLocation: " + back +
+                       "\r\nConnection: close\r\n\r\n";
+        } else if (route == "/") {
+            response = "HTTP/1.0 200 OK\r\nContent-Type: text/html; "
+                       "charset=utf-8\r\nConnection: close\r\n\r\n" +
+                       BoardPage(who);
+        } else if (route == "/logo") {
+            Brand brand = LoadBrand();
+            std::string bytes = ReadFileText(ConfigDir() + brand.logo);
+            if (bytes.empty()) {
+                response = "HTTP/1.0 404 Not Found\r\nContent-Type: "
+                           "text/plain\r\nConnection: close\r\n\r\nno logo";
+            } else {
+                std::string type = "image/png";
+                if (brand.logo.size() > 4) {
+                    std::string ext = Lower(brand.logo.substr(
+                        brand.logo.size() - 4));
+                    if (ext == ".jpg" || ext == "jpeg") type = "image/jpeg";
+                    else if (ext == ".gif") type = "image/gif";
+                    else if (ext == ".svg") type = "image/svg+xml";
+                    else if (ext == ".ico") type = "image/x-icon";
+                    else if (ext == ".webp") type = "image/webp";
+                }
+                response = "HTTP/1.0 200 OK\r\nContent-Type: " + type +
+                           "\r\nContent-Length: " +
+                           std::to_string(bytes.size()) +
+                           "\r\nConnection: close\r\n\r\n" + bytes;
+            }
+        } else {
+            response = "HTTP/1.0 404 Not Found\r\nContent-Type: "
+                       "text/plain\r\nConnection: close\r\n\r\nnot found";
+        }
+        send(client, response.data(), static_cast<int>(response.size()), 0);
+        closesocket(client);
+    }
+}
+
+DWORD WINAPI BoardThread(LPVOID) {
+    ServeBoard();
+    return 0;
 }
 
 // ---------------- spoken intents (performed, then confirmed by voice) ------
@@ -959,11 +2401,1284 @@ bool ExecuteIntent(const std::string& tag_inner) {
         Speak(SpeakableBrainReport());
         return false;
     }
+    if (verb == "note") {
+        if (lv == "read" || lv == "list") {
+            std::vector<std::string> lines = FileLines(NotesPath());
+            if (lines.empty()) {
+                Speak("I have nothing written down yet.");
+                return false;
+            }
+            std::string spoken;
+            std::size_t start = lines.size() > 3 ? lines.size() - 3 : 0;
+            for (std::size_t i = start; i < lines.size(); ++i) {
+                spoken += lines[i] + ". ";
+            }
+            Speak("Last notes: " + spoken);
+            return false;
+        }
+        std::string text = SanitizeLine(value);
+        if (text.empty()) {
+            Speak("What should I write down?");
+            return false;
+        }
+        AppendLine(NotesPath(), ClockStamp() + " - " + text);
+        Speak("Noted.");
+        return false;
+    }
+    if (verb == "task") {
+        std::size_t sub = value.find(':');
+        std::string op = (sub == std::string::npos)
+                             ? lv
+                             : Lower(value.substr(0, sub));
+        std::string rest = (sub == std::string::npos)
+                               ? ""
+                               : value.substr(sub + 1);
+        if (op == "list") {
+            std::vector<std::string> open;
+            for (const std::string& line : FileLines(TasksPath())) {
+                if (line.rfind("0|", 0) == 0) open.push_back(line.substr(2));
+            }
+            if (open.empty()) {
+                Speak("The list is clear. Nothing open.");
+                return false;
+            }
+            std::string spoken;
+            for (std::size_t i = 0; i < open.size() && i < 5; ++i) {
+                spoken += std::to_string(i + 1) + ": " + open[i] + ". ";
+            }
+            Speak("You have " + std::to_string(open.size()) + " open. " +
+                  spoken);
+            return false;
+        }
+        if (op == "done") {
+            int target = 0;
+            try {
+                target = std::stoi(Trimmed(rest));
+            } catch (...) {
+                target = 0;
+            }
+            if (!MarkTaskDone(target)) {
+                Speak(target < 1
+                          ? "Which number on the list is done?"
+                          : "There is no task number " +
+                                std::to_string(target) +
+                                " on the open list.");
+                return false;
+            }
+            Speak("Done. One less thing.");
+            return false;
+        }
+        std::string text = SanitizeLine(rest.empty() ? value : rest);
+        if (text.empty()) {
+            Speak("What task should I add?");
+            return false;
+        }
+        AppendLine(TasksPath(), "0|" + text);
+        Speak("On the list: " + text);
+        return false;
+    }
+    if (verb == "remind") {
+        std::size_t sub = value.find(':');
+        if (sub == std::string::npos) {
+            Speak("Remind you when, and of what?");
+            return false;
+        }
+        int minutes = 0;
+        try {
+            minutes = std::stoi(Trimmed(value.substr(0, sub)));
+        } catch (...) {
+            minutes = 0;
+        }
+        std::string text = SanitizeLine(value.substr(sub + 1));
+        if (minutes < 1 || minutes > 60 * 24 * 7 || text.empty()) {
+            Speak("Give me a number of minutes and what to remind you of.");
+            return false;
+        }
+        long long due = static_cast<long long>(std::time(nullptr)) +
+                        static_cast<long long>(minutes) * 60;
+        AppendLine(RemindersPath(), std::to_string(due) + "|" + text);
+        Speak("I will remind you in " + std::to_string(minutes) +
+              " minutes" + std::string(minutes == 1 ? "" : "s") + ": " + text);
+        return false;
+    }
+    if (verb == "handover") {
+        if (lv == "read" || lv == "list") {
+            std::vector<std::string> lines = FileLines(HandoverPath());
+            if (lines.empty()) {
+                Speak("The handover for today is empty.");
+                return false;
+            }
+            std::string spoken;
+            for (std::size_t i = 0; i < lines.size() && i < 5; ++i) {
+                spoken += lines[i] + ". ";
+            }
+            Speak("Today's handover, " +
+                  std::to_string(lines.size()) + " notes. " + spoken);
+            return false;
+        }
+        std::string text = SanitizeLine(value);
+        if (text.empty()) {
+            Speak("What should go in the handover?");
+            return false;
+        }
+        AppendLine(HandoverPath(), ClockStamp() + " - " + text);
+        Speak("In the handover.");
+        return false;
+    }
+    if (verb == "stock") {
+        std::vector<StockItem> items = ReadStock();
+        if (items.empty()) {
+            Speak("There is no stock list on this machine. Put a stock.csv "
+                  "next to me and I will keep the shelves.");
+            return false;
+        }
+        if (lv == "low" || lv == "order") {
+            std::string spoken;
+            std::string order;
+            int count = 0;
+            for (const StockItem& item : items) {
+                if (item.qty > item.min_qty) continue;
+                ++count;
+                spoken += item.name + ", " + std::to_string(item.qty) +
+                          " left. ";
+                order += item.name + "," + std::to_string(item.min_qty) + "\n";
+            }
+            if (count == 0) {
+                Speak("Nothing is running low. The shelves are healthy.");
+                return false;
+            }
+            if (lv == "order") {
+                std::string path =
+                    ConfigDir() + "order_" + TodayStamp() + ".txt";
+                WriteFileText(path, order);
+                Speak("Order list ready, " + std::to_string(count) +
+                      " items. I will not send anything - a human approves "
+                      "and sends it. " + spoken);
+                return false;
+            }
+            Speak("Running low: " + spoken);
+            return false;
+        }
+        std::string q = Lower(SanitizeLine(value));
+        if (q.empty()) {
+            Speak("Which item should I check?");
+            return false;
+        }
+        for (const StockItem& item : items) {
+            std::string name = Lower(item.name);
+            if (name.find(q) == std::string::npos &&
+                q.find(name) == std::string::npos) {
+                continue;
+            }
+            if (item.qty > 0) {
+                Speak(item.name + ": " + std::to_string(item.qty) +
+                      " in stock.");
+            } else {
+                Speak(item.name + " is finished. Nothing on the shelf.");
+            }
+            return false;
+        }
+        Speak("I do not have " + SanitizeLine(value) + " in the stock list.");
+        return false;
+    }
+    if (verb == "sold" || verb == "spent") {
+        std::size_t sub = value.find(':');
+        if (sub == std::string::npos) {
+            Speak(verb == "sold" ? "Sold for how much?"
+                                 : "Spent how much?");
+            return false;
+        }
+        int amount = 0;
+        try {
+            amount = std::stoi(Trimmed(value.substr(0, sub)));
+        } catch (...) {
+            amount = 0;
+        }
+        std::string what = SanitizeLine(value.substr(sub + 1));
+        if (amount < 1 || amount > 100000000 || what.empty()) {
+            Speak("Give me the number and what it was for.");
+            return false;
+        }
+        int verdict = ConfirmByVoice(
+            "Record " + std::to_string(amount) +
+            (verb == "sold" ? " in for " : " out for ") + what + "?");
+        if (verdict == 0) {
+            Speak("Not recorded.");
+            return false;
+        }
+        if (verdict == -1) {
+            Speak("I did not hear a clear yes, so nothing was recorded. "
+                  "Say it again please.");
+            return false;
+        }
+        AppendLine(MoneyPath(), ClockStamp() + "," +
+                                    (verb == "sold" ? "in," : "out,") +
+                                    std::to_string(amount) + "," + what);
+        Speak("Recorded. " + std::to_string(amount) +
+              (verb == "sold" ? " in." : " out."));
+        return false;
+    }
+    if (verb == "money") {
+        int cash_in = 0;
+        int cash_out = 0;
+        int entries = 0;
+        TodayMoney(&cash_in, &cash_out, &entries);
+        if (entries == 0) {
+            Speak("No money recorded today yet. Say sold or spent and the "
+                  "amount, and I will keep the count.");
+            return false;
+        }
+        Speak("Today: " + std::to_string(cash_in) + " in, " +
+              std::to_string(cash_out) + " out, " +
+              std::to_string(cash_in - cash_out) + " net, from " +
+              std::to_string(entries) + " entries.");
+        return false;
+    }
+    if (verb == "briefing" || verb == "day") {
+        Speak(DayBriefing());
+        return false;
+    }
+    if (verb == "waste_record") {
+        std::string parts[6];
+        int count = 0;
+        std::size_t start = 0;
+        for (;;) {
+            std::size_t bar = value.find('|', start);
+            parts[count++] = (bar == std::string::npos)
+                                 ? value.substr(start)
+                                 : value.substr(start, bar - start);
+            if (bar == std::string::npos || count >= 6) break;
+            start = bar + 1;
+        }
+        if (count < 4) {
+            Speak("Say waste, the item, how much, and why.");
+            return false;
+        }
+        std::string item = SanitizeLine(parts[0]);
+        std::string unit = Lower(SanitizeLine(parts[2]));
+        std::string reason = SanitizeLine(parts[3]);
+        double qty = 0;
+        try {
+            qty = std::stod(parts[1]);
+        } catch (...) {
+            qty = 0;
+        }
+        if (item.empty() || qty <= 0 || reason.empty()) {
+            Speak("Say waste, the item, how much, and why.");
+            return false;
+        }
+        if (unit != "kg" && unit != "g" && unit != "liter" &&
+            unit != "ml" && unit != "piece") {
+            Speak("In what unit? Say kilos, grams, liters, milliliters, or "
+                  "pieces.");
+            return false;
+        }
+        std::string shift = (count >= 5 && !parts[4].empty())
+                                ? SanitizeLine(parts[4])
+                                : ShiftFromClock();
+        int verdict = ConfirmByVoice(NumText(qty) + " " + unit + " of " +
+                                     item + " wasted because of " + reason);
+        if (verdict == 0) {
+            Speak("Nothing recorded.");
+            return false;
+        }
+        if (verdict == -1) {
+            Speak("I did not hear a clear yes, so nothing was recorded. "
+                  "Say it again please.");
+            return false;
+        }
+        bool saved = AppendVerified(
+            WastePath(), WasteStamp() + "," + item + "," + NumText(qty) +
+                             "," + unit + "," + reason + "," + shift);
+        Speak(saved ? "Waste recorded."
+                    : "I could not write the record - nothing was saved.");
+        return false;
+    }
+    if (verb == "waste_today") {
+        std::vector<WasteEntry> today =
+            WasteInPeriod(ReadWaste(), "today");
+        if (today.empty()) {
+            Speak("Nothing recorded as wasted today.");
+            return false;
+        }
+        std::string spoken;
+        for (std::size_t i = 0; i < today.size() && i < 5; ++i) {
+            spoken += NumText(today[i].qty) + " " + today[i].unit + " of " +
+                      today[i].item + ". ";
+        }
+        Speak("Today's waste: " + spoken);
+        return false;
+    }
+    if (verb == "waste_item_period") {
+        std::size_t bar = value.find('|');
+        std::string item = Lower(SanitizeLine(
+            bar == std::string::npos ? value : value.substr(0, bar)));
+        std::string period =
+            bar == std::string::npos ? "week" : Lower(value.substr(bar + 1));
+        if (period != "today" && period != "week" && period != "month" &&
+            period != "all") {
+            period = "week";
+        }
+        std::vector<WasteEntry> in = WasteInPeriod(ReadWaste(), period);
+        std::vector<std::string> units;
+        std::vector<double> sums;
+        for (const WasteEntry& e : in) {
+            if (Lower(e.item).find(item) == std::string::npos &&
+                item.find(Lower(e.item)) == std::string::npos) {
+                continue;
+            }
+            bool found = false;
+            for (std::size_t i = 0; i < units.size(); ++i) {
+                if (units[i] == e.unit) {
+                    sums[i] += e.qty;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                units.push_back(e.unit);
+                sums.push_back(e.qty);
+            }
+        }
+        if (units.empty()) {
+            Speak("No recorded waste of " + SanitizeLine(
+                bar == std::string::npos ? value : value.substr(0, bar)) +
+                  " in that period.");
+            return false;
+        }
+        std::string spoken;
+        for (std::size_t i = 0; i < units.size() && i < 3; ++i) {
+            spoken += NumText(sums[i]) + " " + units[i];
+            if (i + 2 < units.size()) spoken += ", ";
+            else if (i + 2 == units.size()) spoken += " and ";
+        }
+        Speak("Recorded waste of " + SanitizeLine(
+            bar == std::string::npos ? value : value.substr(0, bar)) +
+              ": " + spoken + ".");
+        return false;
+    }
+    if (verb == "waste_top_reason") {
+        std::vector<WasteEntry> in = WasteInPeriod(ReadWaste(), "all");
+        if (in.empty()) {
+            Speak("No waste recorded yet.");
+            return false;
+        }
+        std::vector<std::string> reasons;
+        std::vector<int> counts;
+        for (const WasteEntry& e : in) {
+            bool found = false;
+            for (std::size_t i = 0; i < reasons.size(); ++i) {
+                if (Lower(reasons[i]) == Lower(e.reason)) {
+                    ++counts[i];
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                reasons.push_back(e.reason);
+                counts.push_back(1);
+            }
+        }
+        std::size_t best = 0;
+        for (std::size_t i = 1; i < reasons.size(); ++i) {
+            if (counts[i] > counts[best]) best = i;
+        }
+        Speak("The most common recorded reason for waste is " +
+              reasons[best] + ", with " + std::to_string(counts[best]) +
+              " records.");
+        return false;
+    }
+    if (verb == "waste_report") {
+        std::string period = Lower(SanitizeLine(value));
+        if (period != "today" && period != "week" && period != "month" &&
+            period != "all") {
+            period = "week";
+        }
+        std::vector<WasteEntry> in = WasteInPeriod(ReadWaste(), period);
+        if (in.empty()) {
+            Speak("No waste recorded in that period.");
+            return false;
+        }
+        std::vector<std::string> labels;
+        std::vector<double> sums;
+        for (const WasteEntry& e : in) {
+            std::string label = Lower(e.item) + " " + e.unit;
+            bool found = false;
+            for (std::size_t i = 0; i < labels.size(); ++i) {
+                if (labels[i] == label) {
+                    sums[i] += e.qty;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                labels.push_back(label);
+                sums.push_back(e.qty);
+            }
+        }
+        std::string spoken;
+        for (std::size_t i = 0; i < labels.size() && i < 5; ++i) {
+            spoken += NumText(sums[i]) + " of " + labels[i];
+            spoken += (i + 1 < labels.size() && i < 4) ? ", " : ". ";
+        }
+        Speak("Waste report for this " + period + ": " +
+              std::to_string(in.size()) + " records. " + spoken);
+        return false;
+    }
+    if (verb == "branch_setup") {
+        std::string name = SanitizeLine(value);
+        if (name.empty()) {
+            Speak("What is this place's branch name?");
+            return false;
+        }
+        std::string id;
+        std::string old_name;
+        std::string created;
+        if (ReadBranch(&id, &old_name, &created)) {
+            Speak("This place already has a branch identity: " + old_name +
+                  ". Say rename the branch to change it.");
+            return false;
+        }
+        int verdict = ConfirmByVoice("Should this place be recorded as " +
+                                     name + "?");
+        if (verdict != 1) {
+            Speak(verdict == 0 ? "Not set up."
+                               : "I did not hear a clear yes. Say set up "
+                                 "the branch again.");
+            return false;
+        }
+        std::string new_id = NewId("BR");
+        WriteFileText(BranchPath(), new_id + "," + CsvSafe(name) + "," +
+                                        WasteStamp());
+        Speak("Recorded. This is branch " + name + ", identity " + new_id +
+              ". Remember it.");
+        return false;
+    }
+    if (verb == "branch") {
+        std::string id;
+        std::string name;
+        std::string created;
+        if (ReadBranch(&id, &name, &created)) {
+            Speak("This is branch " + name + ", identity " + id + ".");
+        } else {
+            Speak("No branch identity yet. Say set up the branch to fix "
+                  "that.");
+        }
+        return false;
+    }
+    if (verb == "branch_rename") {
+        std::string name = SanitizeLine(value);
+        std::string id;
+        std::string old_name;
+        std::string created;
+        if (!ReadBranch(&id, &old_name, &created)) {
+            Speak("There is no branch identity to rename yet.");
+            return false;
+        }
+        if (name.empty()) {
+            Speak("Rename the branch to what?");
+            return false;
+        }
+        int verdict =
+            ConfirmByVoice("Rename this branch from " + old_name + " to " +
+                           name + "?");
+        if (verdict != 1) {
+            Speak(verdict == 0 ? "The old name stays."
+                               : "I did not hear a clear yes, so the name "
+                                 "stays.");
+            return false;
+        }
+        WriteFileText(BranchPath(), id + "," + CsvSafe(name) + "," + created);
+        Speak("Done. This is branch " + name + " now. Identity unchanged.");
+        return false;
+    }
+    if (verb == "branch_details") {
+        std::string id;
+        std::string name;
+        std::string created;
+        if (!ReadBranch(&id, &name, &created)) {
+            Speak("No branch identity yet. Say set up the branch.");
+            return false;
+        }
+        Speak("Branch " + name + ", identity " + id + ", recorded since " +
+              (created.empty() ? "an unknown date" : created.substr(0, 10)) +
+              ". All its records stay on this machine.");
+        return false;
+    }
+    if (verb == "branch_status") {
+        std::string id;
+        std::string name;
+        std::string created;
+        bool has = ReadBranch(&id, &name, &created);
+        int production_count =
+            static_cast<int>(ReadProduction().size());
+        int active = 0;
+        for (const SupplierState& s : ResolveSuppliers()) {
+            if (s.status == "active") ++active;
+        }
+        Speak(has ? "Branch " + name + " is healthy. " +
+                         std::to_string(production_count) +
+                         " production records and " + std::to_string(active) +
+                         " active suppliers on this machine. Nothing is "
+                         "synced anywhere."
+                  : "No branch identity yet, but " +
+                         std::to_string(production_count) +
+                         " production records live here. Say set up the "
+                         "branch.");
+        return false;
+    }
+    if (verb == "production_record") {
+        std::string parts[5];
+        int count = 0;
+        std::size_t start = 0;
+        for (;;) {
+            std::size_t bar = value.find('|', start);
+            parts[count++] = (bar == std::string::npos)
+                                 ? value.substr(start)
+                                 : value.substr(start, bar - start);
+            if (bar == std::string::npos || count >= 5) break;
+            start = bar + 1;
+        }
+        if (count < 4) {
+            Speak("Say production, the product, how many, the unit, and "
+                  "whether it is good or rejected.");
+            return false;
+        }
+        std::string product = SanitizeLine(parts[0]);
+        double qty = 0;
+        try {
+            qty = std::stod(parts[1]);
+        } catch (...) {
+            qty = 0;
+        }
+        std::string unit = Lower(SanitizeLine(parts[2]));
+        std::string quality = Lower(SanitizeLine(parts[3]));
+        if (quality == "defective" || quality == "bad" ||
+            quality == "rejected") {
+            quality = "rejected";
+        } else if (quality == "good" || quality == "ok") {
+            quality = "good";
+        } else {
+            Speak("Was it good output or rejected output?");
+            return false;
+        }
+        if (product.empty() || qty <= 0) {
+            Speak("Say production, the product, how many, the unit, and "
+                  "whether it is good or rejected.");
+            return false;
+        }
+        int verdict = ConfirmByVoice("Record " + NumText(qty) + " " + unit +
+                                     " of " + product + " as " + quality +
+                                     " production?");
+        if (verdict == 0) {
+            Speak("Nothing recorded.");
+            return false;
+        }
+        if (verdict == -1) {
+            Speak("I did not hear a clear yes, so nothing was recorded. "
+                  "Say it again please.");
+            return false;
+        }
+        bool saved = AppendVerified(
+            ProductionPath(),
+            WasteStamp() + "," + BranchColumn() + "," + CsvSafe(product) +
+                "," + NumText(qty) + "," + unit + "," + quality + "," +
+                ShiftFromClock());
+        Speak(saved ? "Production recorded."
+                    : "I could not write the record - nothing was saved.");
+        return false;
+    }
+    if (verb == "production_today") {
+        std::vector<ProductionEntry> entries = ReadProduction();
+        double good = 0;
+        double rejected = 0;
+        int count = 0;
+        std::vector<std::string> labels;
+        std::vector<double> sums;
+        std::vector<std::string> kinds;
+        for (const ProductionEntry& e : entries) {
+            if (e.ts.rfind(TodayStamp(), 0) != 0) continue;
+            ++count;
+            if (e.quality == "good") good += e.qty;
+            else rejected += e.qty;
+            std::string label = e.product + " " + e.unit;
+            bool found = false;
+            for (std::size_t i = 0; i < labels.size(); ++i) {
+                if (labels[i] == label) {
+                    sums[i] += e.qty;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                labels.push_back(label);
+                sums.push_back(e.qty);
+            }
+        }
+        if (count == 0) {
+            Speak("No production recorded today yet.");
+            return false;
+        }
+        std::string spoken;
+        for (std::size_t i = 0; i < labels.size() && i < 3; ++i) {
+            spoken += NumText(sums[i]) + " of " + labels[i] + ". ";
+        }
+        Speak("Today: " + spoken + std::to_string(count) +
+              " records, " + NumText(good) + " good, " + NumText(rejected) +
+              " rejected.");
+        return false;
+    }
+    if (verb == "production_item_period") {
+        std::size_t bar = value.find('|');
+        std::string product = Lower(SanitizeLine(
+            bar == std::string::npos ? value : value.substr(0, bar)));
+        std::string period =
+            bar == std::string::npos ? "week" : Lower(value.substr(bar + 1));
+        if (period != "today" && period != "week" && period != "month" &&
+            period != "all") {
+            period = "week";
+        }
+        std::vector<ProductionEntry> all = ReadProduction();
+        std::time_t now = std::time(nullptr);
+        double good = 0;
+        double rejected = 0;
+        int count = 0;
+        for (const ProductionEntry& e : all) {
+            if (Lower(e.product).find(product) == std::string::npos &&
+                product.find(Lower(e.product)) == std::string::npos) {
+                continue;
+            }
+            if (period == "today" && e.ts.rfind(TodayStamp(), 0) != 0) {
+                continue;
+            }
+            if (period == "week" && WasteDate(e.ts) < now - 6 * 86400) {
+                continue;
+            }
+            if (period == "month" && WasteDate(e.ts) < now - 29 * 86400) {
+                continue;
+            }
+            ++count;
+            if (e.quality == "good") good += e.qty;
+            else rejected += e.qty;
+        }
+        if (count == 0) {
+            Speak("No production of " + SanitizeLine(
+                bar == std::string::npos ? value : value.substr(0, bar)) +
+                  " recorded in that period.");
+            return false;
+        }
+        Speak("Production of " + SanitizeLine(
+            bar == std::string::npos ? value : value.substr(0, bar)) +
+              ": " + NumText(good) + " good, " + NumText(rejected) +
+              " rejected, across " + std::to_string(count) + " records.");
+        return false;
+    }
+    if (verb == "production_report") {
+        std::string period = Lower(SanitizeLine(value));
+        if (period != "today" && period != "week" && period != "month" &&
+            period != "all") {
+            period = "week";
+        }
+        std::vector<ProductionEntry> all = ReadProduction();
+        std::time_t now = std::time(nullptr);
+        std::vector<std::string> labels;
+        std::vector<double> good;
+        std::vector<double> rejected;
+        int count = 0;
+        for (const ProductionEntry& e : all) {
+            if (period == "today" && e.ts.rfind(TodayStamp(), 0) != 0) {
+                continue;
+            }
+            if (period == "week" && WasteDate(e.ts) < now - 6 * 86400) {
+                continue;
+            }
+            if (period == "month" && WasteDate(e.ts) < now - 29 * 86400) {
+                continue;
+            }
+            ++count;
+            std::string label = e.product + " " + e.unit;
+            std::size_t i = 0;
+            for (; i < labels.size(); ++i) {
+                if (labels[i] == label) break;
+            }
+            if (i == labels.size()) {
+                labels.push_back(label);
+                good.push_back(0);
+                rejected.push_back(0);
+            }
+            if (e.quality == "good") good[i] += e.qty;
+            else rejected[i] += e.qty;
+        }
+        if (count == 0) {
+            Speak("No production recorded in that period.");
+            return false;
+        }
+        std::string spoken;
+        for (std::size_t i = 0; i < labels.size() && i < 4; ++i) {
+            spoken += labels[i] + ": " + NumText(good[i]) + " good, " +
+                      NumText(rejected[i]) + " rejected. ";
+        }
+        Speak("Production report for this " + period + ": " + spoken);
+        return false;
+    }
+    if (verb == "production_shift_report") {
+        std::string period = Lower(SanitizeLine(value));
+        if (period != "today" && period != "week" && period != "month" &&
+            period != "all") {
+            period = "week";
+        }
+        std::vector<ProductionEntry> all = ReadProduction();
+        std::time_t now = std::time(nullptr);
+        std::vector<std::string> shifts;
+        std::vector<double> sums;
+        for (const ProductionEntry& e : all) {
+            if (e.quality != "good") continue;
+            if (period == "today" && e.ts.rfind(TodayStamp(), 0) != 0) {
+                continue;
+            }
+            if (period == "week" && WasteDate(e.ts) < now - 6 * 86400) {
+                continue;
+            }
+            if (period == "month" && WasteDate(e.ts) < now - 29 * 86400) {
+                continue;
+            }
+            bool found = false;
+            for (std::size_t i = 0; i < shifts.size(); ++i) {
+                if (shifts[i] == e.shift) {
+                    sums[i] += e.qty;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                shifts.push_back(e.shift);
+                sums.push_back(e.qty);
+            }
+        }
+        if (shifts.empty()) {
+            Speak("No good production recorded in that period.");
+            return false;
+        }
+        std::string spoken;
+        for (std::size_t i = 0; i < shifts.size(); ++i) {
+            spoken += shifts[i] + " shift " + NumText(sums[i]);
+            if (i + 1 < shifts.size()) spoken += ", ";
+        }
+        std::size_t best = 0;
+        for (std::size_t i = 1; i < shifts.size(); ++i) {
+            if (sums[i] > sums[best]) best = i;
+        }
+        Speak("Good output by shift: " + spoken + ". The " + shifts[best] +
+              " shift leads.");
+        return false;
+    }
+    if (verb == "supplier_add") {
+        std::size_t bar = value.find('|');
+        std::string name = SanitizeLine(
+            bar == std::string::npos ? value : value.substr(0, bar));
+        std::string note = bar == std::string::npos
+                               ? ""
+                               : SanitizeLine(value.substr(bar + 1));
+        if (name.empty()) {
+            Speak("What is the supplier's name?");
+            return false;
+        }
+        int verdict = ConfirmByVoice(
+            "Add supplier " + name +
+            (note.empty() ? "?" : ", noted as " + note + "?"));
+        if (verdict != 1) {
+            Speak(verdict == 0
+                      ? "No supplier added."
+                      : "I did not hear a clear yes, so nothing was added.");
+            return false;
+        }
+        std::string id = FreshSupplierId();
+        bool saved = AppendVerified(
+            SupplierPath(), WasteStamp() + "," + BranchColumn() + ",ADD," +
+                                id + "," + CsvSafe(name) + "," +
+                                CsvSafe(note));
+        Speak(saved ? "Supplier " + name + " added, identity " + id + "."
+                    : "I could not write the record - nothing was saved.");
+        return false;
+    }
+    if (verb == "supplier_update") {
+        std::size_t bar = value.find('|');
+        std::string who = Lower(SanitizeLine(
+            bar == std::string::npos ? value : value.substr(0, bar)));
+        std::string new_name = bar == std::string::npos
+                                   ? ""
+                                   : SanitizeLine(value.substr(bar + 1));
+        if (who.empty() || new_name.empty()) {
+            Speak("Say update supplier, who, and the new name.");
+            return false;
+        }
+        std::vector<SupplierState> states = ResolveSuppliers();
+        std::string id;
+        std::string old_name;
+        for (const SupplierState& s : states) {
+            if (Lower(s.id) == who || Lower(s.name) == who) {
+                id = s.id;
+                old_name = s.name;
+                break;
+            }
+        }
+        if (id.empty()) {
+            Speak("I have no supplier called that. Say list suppliers to "
+                  "hear them.");
+            return false;
+        }
+        int verdict = ConfirmByVoice("Rename supplier " + old_name +
+                                     " to " + new_name + "?");
+        if (verdict != 1) {
+            Speak(verdict == 0
+                      ? "The name stays."
+                      : "I did not hear a clear yes, so nothing changed.");
+            return false;
+        }
+        bool saved = AppendVerified(
+            SupplierPath(), WasteStamp() + "," + BranchColumn() + ",UPDATE," +
+                                id + "," + CsvSafe(new_name) + ",");
+        Speak(saved ? "Updated. The supplier is " + new_name + " now."
+                    : "I could not write the record - nothing was saved.");
+        return false;
+    }
+    if (verb == "supplier_deactivate") {
+        std::string who = Lower(SanitizeLine(value));
+        if (who.empty()) {
+            Speak("Which supplier should I deactivate?");
+            return false;
+        }
+        std::vector<SupplierState> states = ResolveSuppliers();
+        std::string id;
+        std::string name;
+        for (const SupplierState& s : states) {
+            if (Lower(s.id) == who || Lower(s.name) == who) {
+                id = s.id;
+                name = s.name;
+                break;
+            }
+        }
+        if (id.empty()) {
+            Speak("I have no supplier called that.");
+            return false;
+        }
+        int verdict =
+            ConfirmByVoice("Deactivate supplier " + name + "?");
+        if (verdict != 1) {
+            Speak(verdict == 0
+                      ? "They stay active."
+                      : "I did not hear a clear yes, so nothing changed.");
+            return false;
+        }
+        bool saved = AppendVerified(
+            SupplierPath(), WasteStamp() + "," + BranchColumn() +
+                                ",DEACTIVATE," + id + "," + CsvSafe(name) +
+                                ",");
+        Speak(saved ? "Deactivated. They stay in the history."
+                    : "I could not write the record - nothing was saved.");
+        return false;
+    }
+    if (verb == "supplier_list") {
+        std::vector<SupplierState> states = ResolveSuppliers();
+        std::string spoken;
+        int count = 0;
+        for (const SupplierState& s : states) {
+            if (s.status != "active") continue;
+            ++count;
+            if (count <= 6) spoken += s.name + ", ";
+        }
+        if (count == 0) {
+            Speak("No active suppliers recorded. Say add supplier to start "
+                  "the list.");
+            return false;
+        }
+        Speak(std::to_string(count) + " active suppliers: " + spoken);
+        return false;
+    }
+    if (verb == "supplier_find") {
+        std::string who = Lower(SanitizeLine(value));
+        if (who.empty()) {
+            Speak("Which supplier should I look up?");
+            return false;
+        }
+        for (const SupplierState& s : ResolveSuppliers()) {
+            if (Lower(s.id) == who || Lower(s.name) == who) {
+                Speak(s.name + ", identity " + s.id + ", " + s.status +
+                      (s.note.empty() ? "." : ", noted as " + s.note + "."));
+                return false;
+            }
+        }
+        Speak("I have no supplier called that.");
+        return false;
+    }
+    if (verb == "appointment_add") {
+        std::string parts[6];
+        int count = 0;
+        std::size_t start = 0;
+        for (;;) {
+            std::size_t bar = value.find('|', start);
+            parts[count++] = (bar == std::string::npos)
+                                 ? value.substr(start)
+                                 : value.substr(start, bar - start);
+            if (bar == std::string::npos || count >= 6) break;
+            start = bar + 1;
+        }
+        if (count < 3) {
+            Speak("Say the appointment, its date, and its time.");
+            return false;
+        }
+        std::string event_name = SanitizeLine(parts[0]);
+        std::string date = Trimmed(parts[1]);
+        std::string time_txt = Trimmed(parts[2]);
+        int duration = 30;
+        if (count >= 4 && !parts[3].empty()) {
+            try {
+                duration = std::stoi(parts[3]);
+            } catch (...) {
+                duration = 0;
+            }
+        }
+        std::string note = count >= 5 ? SanitizeLine(parts[4]) : "";
+        if (event_name.empty() || !ValidDateText(date) ||
+            !ValidTimeText(time_txt)) {
+            Speak("I need a clear date and time. Say for example: the "
+                  "twentieth of December at ten in the morning - and I will "
+                  "read back the full date.");
+            return false;
+        }
+        if (duration < 5 || duration > 24 * 60) duration = 30;
+        int verdict = ConfirmByVoice(
+            "New appointment: " + event_name + ", on " + date + " at " +
+            time_txt + ", for " + std::to_string(duration) + " minutes" +
+            (note.empty() ? "" : ", noted as " + note) + "?");
+        if (verdict != 1) {
+            Speak(verdict == 0
+                      ? "Nothing was saved."
+                      : "I did not hear a clear yes, so nothing was saved.");
+            return false;
+        }
+        std::string id = FreshPartyId(AppointmentPath(), "APT");
+        bool saved = AppendVerified(
+            AppointmentPath(), WasteStamp() + "," + id + ",ADD," +
+                                   BranchColumn() + "," + date + "," +
+                                   time_txt + "," +
+                                   std::to_string(duration) + "," +
+                                   CsvSafe(note) + ",ACTIVE");
+        Speak(saved ? "Saved. Appointment " + id + ": " + event_name + ", " +
+                          date + " at " + time_txt + "."
+                    : "I could not write the record - nothing was saved.");
+        return false;
+    }
+    if (verb == "appointment_today") {
+        std::vector<AppointmentState> today;
+        for (const AppointmentState& a : ResolveAppointments()) {
+            if (a.status == "ACTIVE" && a.date == TodayStamp()) {
+                today.push_back(a);
+            }
+        }
+        if (today.empty()) {
+            Speak("No appointments today.");
+            return false;
+        }
+        for (std::size_t i = 0; i + 1 < today.size(); ++i) {
+            for (std::size_t j = i + 1; j < today.size(); ++j) {
+                if (today[j].time < today[i].time) {
+                    std::swap(today[i], today[j]);
+                }
+            }
+        }
+        std::string spoken;
+        for (const AppointmentState& a : today) {
+            spoken += "at " + a.time + ", " + a.event + ". ";
+        }
+        Speak("Today: " + spoken);
+        return false;
+    }
+    if (verb == "appointment_upcoming") {
+        std::string period = Lower(SanitizeLine(value));
+        std::time_t now = std::time(nullptr);
+        std::time_t horizon = now + (period == "month" ? 30 : 7) * 86400;
+        std::vector<AppointmentState> list;
+        for (const AppointmentState& a : ResolveAppointments()) {
+            if (a.status != "ACTIVE") continue;
+            std::time_t when = AppointmentWhen(a);
+            if (when < now) continue;
+            if (period != "all" && when > horizon) continue;
+            list.push_back(a);
+        }
+        if (list.empty()) {
+            Speak("Nothing coming up" +
+                  (period == "all" ? std::string(".") : " in that period."));
+            return false;
+        }
+        for (std::size_t i = 0; i + 1 < list.size(); ++i) {
+            for (std::size_t j = i + 1; j < list.size(); ++j) {
+                if (AppointmentWhen(list[j]) < AppointmentWhen(list[i])) {
+                    std::swap(list[i], list[j]);
+                }
+            }
+        }
+        std::string spoken;
+        for (std::size_t i = 0; i < list.size() && i < 5; ++i) {
+            spoken += list[i].date + " at " + list[i].time + ", " +
+                      list[i].event + ". ";
+        }
+        Speak("Coming up: " + spoken);
+        return false;
+    }
+    if (verb == "appointment_find") {
+        std::string who = Lower(SanitizeLine(value));
+        if (who.empty()) {
+            Speak("Which appointment should I look up?");
+            return false;
+        }
+        for (const AppointmentState& a : ResolveAppointments()) {
+            if (Lower(a.id) == who || Lower(a.event).find(who) !=
+                                          std::string::npos) {
+                Speak(a.event + ", " + a.date + " at " + a.time + ", " +
+                      a.id + ": " + Lower(a.status) + ".");
+                return false;
+            }
+        }
+        Speak("No appointment like that.");
+        return false;
+    }
+    if (verb == "appointment_cancel" || verb == "appointment_complete") {
+        bool cancelling = verb == "appointment_cancel";
+        std::string who = Lower(SanitizeLine(value));
+        if (who.empty()) {
+            Speak(cancelling ? "Which appointment should I cancel?"
+                             : "Which appointment is done?");
+            return false;
+        }
+        AppointmentState* target = nullptr;
+        std::vector<AppointmentState> states = ResolveAppointments();
+        int matches = 0;
+        for (AppointmentState& a : states) {
+            if (a.status != "ACTIVE") continue;
+            if (Lower(a.id) == who ||
+                Lower(a.event).find(who) != std::string::npos) {
+                ++matches;
+                if (matches == 1) target = &a;
+            }
+        }
+        if (matches == 0 || !target) {
+            Speak("No active appointment like that.");
+            return false;
+        }
+        if (matches > 1) {
+            Speak("More than one matches that name. Use the appointment "
+                  "ID, like " + target->id + ".");
+            return false;
+        }
+        int verdict = ConfirmByVoice(
+            (cancelling ? "Cancel " : "Mark as completed ") + target->event +
+            ", " + target->date + " at " + target->time + "?");
+        if (verdict != 1) {
+            Speak(verdict == 0 ? "It stays as it is."
+                               : "I did not hear a clear yes, so nothing "
+                                 "changed.");
+            return false;
+        }
+        bool saved = AppendVerified(
+            AppointmentPath(),
+            WasteStamp() + "," + target->id + "," +
+                (cancelling ? "CANCEL" : "COMPLETE") + "," +
+                (target->branch == "unknown" ? BranchColumn()
+                                             : target->branch) +
+                "," + target->date + "," + target->time + "," +
+                std::to_string(target->duration) + "," +
+                CsvSafe(target->note) + "," +
+                (cancelling ? "CANCELLED" : "COMPLETED"));
+        Speak(saved ? (cancelling ? "Cancelled. The history stays."
+                                  : "Completed. Well done.")
+                    : "I could not write the record - nothing was saved.");
+        return false;
+    }
+    if (verb == "customer_add") {
+        std::size_t bar = value.find('|');
+        std::string name = SanitizeLine(
+            bar == std::string::npos ? value : value.substr(0, bar));
+        std::string note = bar == std::string::npos
+                               ? ""
+                               : SanitizeLine(value.substr(bar + 1));
+        if (name.empty()) {
+            Speak("What is the customer's name?");
+            return false;
+        }
+        int verdict = ConfirmByVoice(
+            "Add customer " + name +
+            (note.empty() ? "?" : ", noted as " + note + "?"));
+        if (verdict != 1) {
+            Speak(verdict == 0
+                      ? "No customer added."
+                      : "I did not hear a clear yes, so nothing was added.");
+            return false;
+        }
+        std::string id = FreshCustomerId();
+        bool saved = AppendVerified(
+            CustomerPath(), WasteStamp() + "," + BranchColumn() + ",ADD," +
+                                id + "," + CsvSafe(name) + "," +
+                                CsvSafe(note));
+        Speak(saved ? "Customer " + name + " added, identity " + id + "."
+                    : "I could not write the record - nothing was saved.");
+        return false;
+    }
+    if (verb == "customer_update" || verb == "customer_deactivate") {
+        bool renaming = verb == "customer_update";
+        std::string who = renaming
+                              ? Lower(SanitizeLine(
+                                    value.substr(0, value.find('|') ==
+                                                           std::string::npos
+                                                       ? value.size()
+                                                       : value.find('|'))))
+                              : Lower(SanitizeLine(value));
+        std::string new_name =
+            renaming && value.find('|') != std::string::npos
+                ? SanitizeLine(value.substr(value.find('|') + 1))
+                : "";
+        if (who.empty() || (renaming && new_name.empty())) {
+            Speak(renaming ? "Say update customer, who, and the new name."
+                           : "Which customer should I deactivate?");
+            return false;
+        }
+        std::vector<PartyState> states = ResolveCustomers();
+        std::vector<PartyState> matches;
+        for (const PartyState& s : states) {
+            if (Lower(s.id) == who || Lower(s.name) == who) {
+                matches.push_back(s);
+            }
+        }
+        if (matches.empty()) {
+            Speak("I have no customer called that. Say list customers to "
+                  "hear them.");
+            return false;
+        }
+        if (matches.size() > 1) {
+            std::string spoken;
+            for (std::size_t i = 0; i < matches.size() && i < 4; ++i) {
+                spoken += matches[i].name + ", " + matches[i].id + ". ";
+            }
+            Speak("More than one customer matches. Use the identity: " +
+                  spoken);
+            return false;
+        }
+        int verdict = ConfirmByVoice(
+            renaming ? "Rename customer " + matches[0].name + " to " +
+                           new_name + "?"
+                     : "Deactivate customer " + matches[0].name + "?");
+        if (verdict != 1) {
+            Speak(verdict == 0
+                      ? "It stays as it is."
+                      : "I did not hear a clear yes, so nothing changed.");
+            return false;
+        }
+        bool saved = AppendVerified(
+            CustomerPath(), WasteStamp() + "," + BranchColumn() + "," +
+                                (renaming ? "UPDATE," : "DEACTIVATE,") +
+                                matches[0].id + "," +
+                                CsvSafe(renaming ? new_name
+                                                 : matches[0].name) +
+                                ",");
+        Speak(saved ? (renaming ? "Updated. The customer is " + new_name +
+                                     " now."
+                               : "Deactivated. The history stays.")
+                    : "I could not write the record - nothing was saved.");
+        return false;
+    }
+    if (verb == "customer_list") {
+        std::string spoken;
+        int count = 0;
+        for (const PartyState& s : ResolveCustomers()) {
+            if (s.status != "active") continue;
+            ++count;
+            if (count <= 6) spoken += s.name + ", ";
+        }
+        if (count == 0) {
+            Speak("No active customers recorded. Say add customer to start "
+                  "the list.");
+            return false;
+        }
+        Speak(std::to_string(count) + " active customers: " + spoken);
+        return false;
+    }
+    if (verb == "customer_find") {
+        std::string who = Lower(SanitizeLine(value));
+        if (who.empty()) {
+            Speak("Which customer should I look up?");
+            return false;
+        }
+        for (const PartyState& s : ResolveCustomers()) {
+            if (Lower(s.id) == who || Lower(s.name) == who) {
+                Speak(s.name + ", identity " + s.id + ", " + s.status +
+                      (s.note.empty() ? "." : ", noted as " + s.note + "."));
+                return false;
+            }
+        }
+        Speak("I have no customer called that.");
+        return false;
+    }
+    if (verb == "weekly_report") {
+        std::string what = Lower(SanitizeLine(value));
+        std::time_t start = 0;
+        std::time_t end = 0;
+        std::string label;
+        if (what.rfind("custom", 0) == 0) {
+            std::size_t b1 = value.find('|');
+            std::size_t b2 =
+                b1 == std::string::npos ? std::string::npos
+                                        : value.find('|', b1 + 1);
+            if (b1 == std::string::npos || b2 == std::string::npos) {
+                Speak("For a custom report give me a start date and an end "
+                      "date.");
+                return false;
+            }
+            std::string start_txt = Trimmed(value.substr(b1 + 1, b2 - b1 - 1));
+            std::string end_txt = Trimmed(value.substr(b2 + 1));
+            if (!ValidDateText(start_txt) || !ValidDateText(end_txt)) {
+                Speak("Those dates are not clear. Use the form: year, "
+                      "month, day - like 2026 12 10.");
+                return false;
+            }
+            start = WasteDate(start_txt);
+            end = WasteDate(end_txt);
+            if (end < start) {
+                Speak("The end date is before the start date. Nothing to "
+                      "report.");
+                return false;
+            }
+            label = "period " + start_txt + " to " + end_txt;
+        } else if (what == "previous") {
+            std::time_t monday = MondayOfWeek();
+            start = monday - 7 * 86400;
+            end = monday - 86400;
+            label = "previous week";
+        } else {
+            start = MondayOfWeek();
+            end = std::time(nullptr);
+            label = "week so far";
+        }
+        Speak(WeeklySpokenReport(start, end, label));
+        return false;
+    }
     if (verb == "help") {
         Speak("Talk to me normally, in any language. Ask me anything. You can "
               "also say: scan yourself, which brain do you run, change your "
               "name, be more friendly, talk formal, talk normal, wake up with "
-              "my PC or stop doing that, or say goodbye to hide me. I stay in "
+              "my PC or stop doing that, or say goodbye to hide me. For work, "
+              "say: take a note, read my notes, add a task, read my tasks, "
+              "task two is done, remind me in ten minutes to something, or "
+              "add to the handover. If a stock list is here, you can also "
+              "ask if something is available, what is running low, or say "
+              "make the order list. For money, say: we sold something for "
+              "this much, we spent this much on something, or how much "
+              "today. Say give me the day for your briefing. And you can "
+              "report waste: say record waste, the item, how much, and why. "
+              "In a factory: record production, the product, how many, and "
+              "whether it is good or rejected. Suppliers: add supplier, "
+              "list suppliers. Customers: add customer, list customers. "
+              "Appointments: add an appointment, what is coming today, "
+              "cancel or complete one. And say the weekly report. I stay in "
               "the tray.");
         return false;
     }
@@ -1071,6 +3786,20 @@ bool SaidNo(const std::string& text) {
            t.find(" la ") != std::string::npos ||
            t.find("lama") != std::string::npos ||
            t.find(" khalas") != std::string::npos;
+}
+
+// spoken confirmation before anything that touches money or stock:
+// speaks the read-back, listens for yes/no. 1 yes, 0 no, -1 unclear.
+int ConfirmByVoice(const std::string& readback) {
+    Speak(readback + " Say yes to record, or no to drop it.");
+    MessageBeep(MB_OK);
+    std::string wav = ConfigDir() + "heka_confirm.wav";
+    std::string err = RecordClip(wav);
+    std::string heard = err.empty() ? Transcribe(wav) : "";
+    if (heard.empty()) return -1;
+    if (SaidYes(heard)) return 1;
+    if (SaidNo(heard)) return 0;
+    return -1;
 }
 
 std::string PersonaFromSpeech(const std::string& text) {
@@ -1393,6 +4122,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     std::srand(static_cast<unsigned>(std::time(nullptr)));
     LoadConfig();
+    DailyBackup();
 
     WNDCLASSA wc{};
     wc.lpfnWndProc = WndProc;
@@ -1420,6 +4150,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     ChooseBrain();
     ApplyAutostart();
     CreateThread(nullptr, 0, WatchdogThread, nullptr, 0, nullptr);
+    CreateThread(nullptr, 0, ReminderThread, nullptr, 0, nullptr);
+    CreateThread(nullptr, 0, BoardThread, nullptr, 0, nullptr);
 
     if (EnsureBrain()) {
         ShowBalloon(g_first_run || g_name.empty()

@@ -3,6 +3,40 @@
 All notable changes to Heka are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - the shift organizer
+
+### Added
+- **Voice notes** — "note this" saves a timestamped note; "read my notes" speaks them back (`heka_notes.txt`).
+- **Shared task list** — "add a task", "read my tasks" (numbered), "task two is done" (`heka_tasks.txt`).
+- **Proactive reminders** — "remind me in ten minutes to ..."; a background thread speaks the reminder when it is due, even if nobody is talking to Heka (`heka_reminders.txt`).
+- **Shift handover** — one dated file per day; "add to the handover" appends, "read the handover" speaks it to the next shift (`handover_YYYY-MM-DD.txt`).
+- **Work help** — the spoken help now lists the organizer.
+- **CI build** — GitHub Actions builds `heka.exe` on Windows on every push, smoke-tests it, and attaches it to tagged releases; the installer's ready-made-program path now has something real behind it.
+- Patient-data wall: the brain is instructed never to store patient information, diagnoses or medications; documented in `docs/WORK.md`.
+- **Inventory pack (first work pack)** — drop `stock.csv` (name,quantity,minimum) next to the exe and Heka becomes the stock keeper: "is X available?", "what is running low?", "make the order list" writes `order_YYYY-MM-DD.txt` and speaks it. Heka never sends orders or contacts suppliers by itself — a human approves and sends. Documented in `docs/PACKS.md`.
+- **The wireless board (LAN window)** — Heka serves a small private page on the shop's own Wi-Fi (port 8318): open tasks with a "done" tap, upcoming reminders with times, today's handover, last notes, running-low stock. Any phone, tablet or laptop with a browser becomes a window onto the work. Answers only on the local network; the voice stays the only way to add things.
+- **White-label board** — `brand.ini` (name, color, logo file) re-dresses the board as the client's own place or industry: one logo upload, no rebuild, files only.
+- **Supervisor eyes** — each worker gets a personal link (`/?who=Name`); every task they tick is recorded "(by Name)" — who did what, with nobody typing a word.
+- **Money log** — spoken sales and expenses ("we sold twenty", "we spent twelve on bags") into a monthly CSV; "how much today" speaks in/out/net/entries. Every entry is **read back and confirmed by voice before it is saved** — no silent number ever becomes a record. The owner's take, countable and verifiable, no accounting jargon.
+- **Automatic daily backup** — every data file (notes, tasks, reminders, handovers, money CSVs, stock, config) is copied to `backup\<date>\` at every boot. The trust answer to "what if the PC dies?".
+- **Daily briefing** — "give me the day" speaks one summary: open tasks, today's money, low stock, upcoming reminders, today's handover. From feature list #62 of the universal-business-assistant map; the rest of that map is triaged in `docs/ROADMAP.md` terms: built / next / honest-never-yet.
+- **Waste & loss tracking (Feature 001, spec by the product strategist)** — "record waste: two kilos of chicken because it spoiled" → read-back and spoken YES → `waste_log.csv` (timestamp, item, quantity, unit, reason, shift). "What did we waste today?", "how much chicken this week?", "what's our biggest waste reason?", "give me the waste report for this week". The board shows today/week totals and recent records, strictly read-only. Physical quantities only — never money values, never automatic stock deductions, never records without spoken confirmation.
+- **Branch identity (Feature 002)** — `branch_profile.csv`: one-time spoken setup ("set up the branch"), stable local ID (BR-xxxx) that survives restarts, rename/details/status intents. New branch-aware records carry the branch ID. No sync, no cloud — stated out loud in the status.
+- **Production tracking (Feature 003)** — append-only `production_log.csv`: "record production: twenty pieces of shirts, good" → voice confirmation → timestamp, branch, product, quantity, unit, good/rejected, shift. "Production today", per-product reports, and "which shift produced more". Never deducts inventory, never assigns output to employees.
+- **Supplier records (Feature 004)** — append-only `supplier_log.csv` as an event history (ADD/UPDATE/DEACTIVATE) resolved to current state: add, rename, deactivate, list, find. Business descriptions only — no personal contact or financial data, never places orders or contacts anyone. Every mutation voice-confirmed.
+- **Appointments & calendar (Feature 005)** — event history (`appointments.csv`, ADD/CANCEL/COMPLETE resolved like the party logs): "add an appointment: meet the supplier, tomorrow at ten" → full date/time read-back → voice YES → saved with APT-id. Today and upcoming in chronological order, find, cancel, complete — history never erased. Relative dates resolved by the brain from the current date; ambiguous dates are asked about, never guessed.
+- **Customer records (Feature 006)** — `customer_log.csv` event history, same pattern as suppliers: add, rename, deactivate, list (active only), find. Notes are business descriptions only — no phone numbers, addresses, payment or personal data, ever. Multiple name matches ask for the ID instead of guessing.
+- **Weekly spoken report (Feature 007)** — "the weekly report" / "previous week" / custom range: tasks, money in/out/net, waste + top reason, production good/rejected, active suppliers/customers, appointment outcomes — computed from source records; missing data is spoken as missing, never as zero; end-before-start rejected.
+- **Nano-upgrade 001 — appointment branch identity** — new appointment events carry the branch ID (like production/suppliers/customers); legacy rows stay readable as `unknown`; history untouched, behavior unchanged.
+- **Work-pack guide** — `docs/PACKS.md` now maps the same engine onto six trades (pharmacy, restaurant/kitchen, security, workshop/garage, hotel front desk, tutoring center) with files, spoken commands and walls for each — all running on today's engine, no code per pack.
+
+### Fixed
+- The engine now compiles cleanly with MinGW (missing `wininet.h` declaration declared locally, `GenderFromName`/`ShowBalloon` forward-declared) and links into a working `heka.exe`.
+- Speech is serialized behind a mutex and reminders use their own wav file, so a due reminder can no longer collide with a reply being spoken.
+
+[1.2.0]: https://github.com/maximusartai-cloud/Heka/releases/tag/v1.2.0
+[1.1.0]: https://github.com/maximusartai-cloud/Heka/releases/tag/v1.1.0
+
 ## [1.1.0] - every tongue
 
 ### Added
