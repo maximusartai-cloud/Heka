@@ -3,6 +3,24 @@
 All notable changes to Heka are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - the shift organizer
+
+### Added
+- **Voice notes** — "note this" saves a timestamped note; "read my notes" speaks them back (`heka_notes.txt`).
+- **Shared task list** — "add a task", "read my tasks" (numbered), "task two is done" (`heka_tasks.txt`).
+- **Proactive reminders** — "remind me in ten minutes to ..."; a background thread speaks the reminder when it is due, even if nobody is talking to Heka (`heka_reminders.txt`).
+- **Shift handover** — one dated file per day; "add to the handover" appends, "read the handover" speaks it to the next shift (`handover_YYYY-MM-DD.txt`).
+- **Work help** — the spoken help now lists the organizer.
+- **CI build** — GitHub Actions builds `heka.exe` on Windows on every push, smoke-tests it, and attaches it to tagged releases; the installer's ready-made-program path now has something real behind it.
+- Patient-data wall: the brain is instructed never to store patient information, diagnoses or medications; documented in `docs/WORK.md`.
+
+### Fixed
+- The engine now compiles cleanly with MinGW (missing `wininet.h` declaration declared locally, `GenderFromName`/`ShowBalloon` forward-declared) and links into a working `heka.exe`.
+- Speech is serialized behind a mutex and reminders use their own wav file, so a due reminder can no longer collide with a reply being spoken.
+
+[1.2.0]: https://github.com/maximusartai-cloud/Heka/releases/tag/v1.2.0
+[1.1.0]: https://github.com/maximusartai-cloud/Heka/releases/tag/v1.1.0
+
 ## [1.1.0] - every tongue
 
 ### Added

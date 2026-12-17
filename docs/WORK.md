@@ -1,0 +1,41 @@
+# Heka for shift teams
+
+Heka v1.2 adds the **shift organizer**: the part that makes Heka a work
+tool for any business where a team works in shifts and information has to
+survive the shift change.
+
+## What the staff get (voice only, no keyboard, no training)
+
+| Spoken request | What Heka does |
+|---|---|
+| "Note this: ..." | saves a timestamped note (`heka_notes.txt`) |
+| "Read my notes" | speaks the last notes back |
+| "Add a task: ..." | adds to the shared list (`heka_tasks.txt`) |
+| "Read my tasks" | speaks the open tasks, numbered |
+| "Task two is done" | crosses it off |
+| "Remind me in ten minutes to ..." | Heka speaks the reminder when time is up — even mid-shift, without anyone talking to it first |
+| "Add to the handover: ..." | appends to today's handover file (`handover_YYYY-MM-DD.txt`) |
+| "Read the handover" | speaks today's handover for the next shift |
+
+## The rules that make it sellable
+
+- **100% offline.** No internet, no accounts, no subscriptions, no telemetry.
+  Every word the staff say stays on the machine it was said next to.
+- **Plain text files, next to the exe.** The business owns its data. Copy
+  them, back them up, delete them — no database, no lock-in.
+- **Nothing medical.** Heka is explicitly instructed never to store patient
+  information, diagnoses, or medications. It organizes staff work, not
+  patient care. This is a hard line, and every buyer-facing document repeats
+  it.
+
+## Who it fits
+
+Any shift-based workplace with busy hands: pharmacies, restaurants, hotel
+front desks, security firms (paper logbooks → spoken handover), workshops,
+small clinics (staff organization only). Hospitals are a future market and
+come after real references exist — see `docs/SELLING.md`.
+
+## How it is sold
+
+One-time license per machine, install included, no subscription. The buyer
+owns the files. Remote install takes about 30 minutes.

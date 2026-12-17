@@ -1,0 +1,38 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -B build -S . -A x64
+
+      - name: Build
+        run: cmake --build build --config Release
+
+      - name: Smoke test (exe exists and starts its window host)
+        shell: pwsh
+        run: |
+          $exe = "build\Release\heka.exe"
+          if (-not (Test-Path $exe)) { throw "heka.exe was not built" }
+          $p = Start-Process $exe -PassThru
+          Start-Sleep -Seconds 5
+          if ($p.HasExited) { throw "heka.exe exited immediately" }
+          Stop-Process -Id $p.Id -Force
+
+      - name: Attach exe to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/Release/heka.exe

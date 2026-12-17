@@ -1,5 +1,5 @@
 // ============================================================================
-//  HEKA v1.1.0 - the unnamed, self-fitting, offline AI. Voice only.
+//  HEKA v1.2.0 - the unnamed, self-fitting, offline AI. Voice only.
 //
 //  In ancient Egypt, heka was the force that turns a spoken word into
 //  reality. This engine honors that: it has no name until the user SPEAKS
@@ -34,6 +34,7 @@
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -175,6 +176,9 @@ std::string DnaText(const Dna& d) {
     }
     return ss.str();
 }
+
+extern "C" __declspec(dllimport) BOOL __stdcall
+InternetGetConnectedState(LPDWORD flags, DWORD reserved);
 
 bool Online() {
     DWORD flags = 0;
@@ -532,16 +536,23 @@ std::string Transcribe(const std::string& wav_path) {
     return Trimmed(text);
 }
 
-void Speak(const std::string& text) {
+std::mutex g_speak_mutex;
+
+void SpeakAs(const std::string& text, const char* wav_name) {
+    std::lock_guard<std::mutex> guard(g_speak_mutex);
     std::string voice = PickVoice(text);
     if (voice.empty()) return;
-    std::string tts_wav = ConfigDir() + "heka_reply.wav";
+    std::string tts_wav = ConfigDir() + wav_name;
     RunCapture(
         "\"" + kPiperExe + "\" --model \"" + voice +
         "\" --output_file \"" + tts_wav + "\"",
         kPiperExe.substr(0, kPiperExe.find_last_of("\\/") + 1),
         &text);
     PlaySoundA(tts_wav.c_str(), nullptr, SND_FILENAME | SND_SYNC);
+}
+
+void Speak(const std::string& text) {
+    SpeakAs(text, "heka_reply.wav");
 }
 
 // ---------------------------------------------------------------------------
@@ -751,8 +762,9 @@ std::string BuildSystemPrompt() {
            "contain recognition errors - interpret generously.\n"
            "\n"
            "INTENT PROTOCOL (replaces all typed commands). When the user "
-           "asks you to change something about yourself or report on "
-           "yourself, end your spoken reply with exactly one tag:\n"
+           "asks you to change something about yourself, report on "
+           "yourself, or do work for them, end your spoken reply with "
+           "exactly one tag:\n"
            "[ACTION:rename:the new name] - they asked you to be called "
            "something else\n"
            "[ACTION:persona:butler] / [ACTION:persona:friend] / "
@@ -765,6 +777,20 @@ std::string BuildSystemPrompt() {
            "[ACTION:brain] - they asked which brain/model you run\n"
            "[ACTION:help] - they asked what you can do\n"
            "[ACTION:hide] - they said goodbye, hide, see you, or are done\n"
+           "[ACTION:note:the text] - they asked you to note/write down/"
+           "remember something; [ACTION:note:read] - they asked what is "
+           "noted\n"
+           "[ACTION:task:add:the task] - add to the shared to-do list; "
+           "[ACTION:task:list] - read the open tasks; [ACTION:task:done:2] - "
+           "task number 2 is finished\n"
+           "[ACTION:remind:minutes:the text] - they asked to be reminded in "
+           "N minutes (convert spoken times like 'in an hour' to 60)\n"
+           "[ACTION:handover:the text] - add a shift-handover note for the "
+           "next shift; [ACTION:handover:read] - read today's handover\n"
+           "You are also a shift organizer: notes, tasks, reminders and "
+           "handover notes are your work tools. They are for staff work "
+           "only - never ask for or store patient information, diagnoses, "
+           "medications, or anything medical about a person.\n"
            "Never write a tag in normal conversation. If the request is just "
            "talk, answer normally with no tag.\n"
            "\n"
@@ -848,6 +874,98 @@ std::string ExtractContent(const std::string& response) {
     std::size_t pos = response.find(key);
     if (pos == std::string::npos) return "";
     return JsonToString(response, pos + key.size());
+}
+
+// ---------------------------------------------------------------------------
+// shift organizer: voice notes, shared task list, reminders, handover file.
+// Plain text files next to the exe. Nothing leaves the machine. Staff work
+// only - never patient information.
+// ---------------------------------------------------------------------------
+
+void ShowBalloon(const std::string& text);
+std::string GenderFromName(const std::string& name);
+
+std::string SanitizeLine(const std::string& text) {
+    std::string out;
+    out.reserve(text.size());
+    for (char c : text) {
+        if (c == '\n' || c == '\r' || c == '|') out += ' ';
+        else out += c;
+    }
+    std::string t = Trimmed(out);
+    if (t.size() > 200) t = t.substr(0, 200);
+    return t;
+}
+
+std::string TodayStamp() {
+    std::time_t t = std::time(nullptr);
+    std::tm local{};
+    localtime_s(&local, &t);
+    char buf[16];
+    std::strftime(buf, sizeof(buf), "%Y-%m-%d", &local);
+    return buf;
+}
+
+std::string ClockStamp() {
+    std::time_t t = std::time(nullptr);
+    std::tm local{};
+    localtime_s(&local, &t);
+    char buf[24];
+    std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M", &local);
+    return buf;
+}
+
+void AppendLine(const std::string& path, const std::string& line) {
+    std::ofstream out(path, std::ios::binary | std::ios::app);
+    out << line << "\n";
+}
+
+std::string NotesPath() { return ConfigDir() + "heka_notes.txt"; }
+std::string TasksPath() { return ConfigDir() + "heka_tasks.txt"; }
+std::string RemindersPath() { return ConfigDir() + "heka_reminders.txt"; }
+std::string HandoverPath() {
+    return ConfigDir() + "handover_" + TodayStamp() + ".txt";
+}
+
+std::vector<std::string> FileLines(const std::string& path) {
+    std::vector<std::string> lines;
+    std::istringstream ss(ReadFileText(path));
+    std::string line;
+    while (std::getline(ss, line)) {
+        if (!line.empty()) lines.push_back(line);
+    }
+    return lines;
+}
+
+// checks due reminders every few seconds and speaks them out loud
+DWORD WINAPI ReminderThread(LPVOID) {
+    for (;;) {
+        Sleep(4000);
+        std::vector<std::string> lines = FileLines(RemindersPath());
+        if (lines.empty()) continue;
+        std::time_t now = std::time(nullptr);
+        std::string keep;
+        bool changed = false;
+        for (const std::string& line : lines) {
+            std::size_t bar = line.find('|');
+            if (bar == std::string::npos) continue;
+            long long due = -1;
+            try {
+                due = std::stoll(line.substr(0, bar));
+            } catch (...) {
+                continue;
+            }
+            std::string text = line.substr(bar + 1);
+            if (due <= static_cast<long long>(now)) {
+                SpeakAs("Reminder: " + text, "heka_reminder.wav");
+                ShowBalloon("Reminder: " + text);
+                changed = true;
+            } else {
+                keep += line + "\n";
+            }
+        }
+        if (changed) WriteFileText(RemindersPath(), keep);
+    }
 }
 
 // ---------------- spoken intents (performed, then confirmed by voice) ------
@@ -959,12 +1077,155 @@ bool ExecuteIntent(const std::string& tag_inner) {
         Speak(SpeakableBrainReport());
         return false;
     }
+    if (verb == "note") {
+        if (lv == "read" || lv == "list") {
+            std::vector<std::string> lines = FileLines(NotesPath());
+            if (lines.empty()) {
+                Speak("I have nothing written down yet.");
+                return false;
+            }
+            std::string spoken;
+            std::size_t start = lines.size() > 3 ? lines.size() - 3 : 0;
+            for (std::size_t i = start; i < lines.size(); ++i) {
+                spoken += lines[i] + ". ";
+            }
+            Speak("Last notes: " + spoken);
+            return false;
+        }
+        std::string text = SanitizeLine(value);
+        if (text.empty()) {
+            Speak("What should I write down?");
+            return false;
+        }
+        AppendLine(NotesPath(), ClockStamp() + " - " + text);
+        Speak("Noted.");
+        return false;
+    }
+    if (verb == "task") {
+        std::size_t sub = value.find(':');
+        std::string op = (sub == std::string::npos)
+                             ? lv
+                             : Lower(value.substr(0, sub));
+        std::string rest = (sub == std::string::npos)
+                               ? ""
+                               : value.substr(sub + 1);
+        if (op == "list") {
+            std::vector<std::string> open;
+            for (const std::string& line : FileLines(TasksPath())) {
+                if (line.rfind("0|", 0) == 0) open.push_back(line.substr(2));
+            }
+            if (open.empty()) {
+                Speak("The list is clear. Nothing open.");
+                return false;
+            }
+            std::string spoken;
+            for (std::size_t i = 0; i < open.size() && i < 5; ++i) {
+                spoken += std::to_string(i + 1) + ": " + open[i] + ". ";
+            }
+            Speak("You have " + std::to_string(open.size()) + " open. " +
+                  spoken);
+            return false;
+        }
+        if (op == "done") {
+            std::vector<std::string> lines = FileLines(TasksPath());
+            int target = 0;
+            try {
+                target = std::stoi(Trimmed(rest));
+            } catch (...) {
+                target = 0;
+            }
+            if (target < 1) {
+                Speak("Which number on the list is done?");
+                return false;
+            }
+            int seen = 0;
+            bool hit = false;
+            std::string out;
+            for (std::string& line : lines) {
+                if (!hit && line.rfind("0|", 0) == 0) {
+                    ++seen;
+                    if (seen == target) {
+                        out += "1|" + line.substr(2) + "\n";
+                        hit = true;
+                        continue;
+                    }
+                }
+                out += line + "\n";
+            }
+            if (!hit) {
+                Speak("There is no task number " + std::to_string(target) +
+                      " on the open list.");
+                return false;
+            }
+            WriteFileText(TasksPath(), out);
+            Speak("Done. One less thing.");
+            return false;
+        }
+        std::string text = SanitizeLine(rest.empty() ? value : rest);
+        if (text.empty()) {
+            Speak("What task should I add?");
+            return false;
+        }
+        AppendLine(TasksPath(), "0|" + text);
+        Speak("On the list: " + text);
+        return false;
+    }
+    if (verb == "remind") {
+        std::size_t sub = value.find(':');
+        if (sub == std::string::npos) {
+            Speak("Remind you when, and of what?");
+            return false;
+        }
+        int minutes = 0;
+        try {
+            minutes = std::stoi(Trimmed(value.substr(0, sub)));
+        } catch (...) {
+            minutes = 0;
+        }
+        std::string text = SanitizeLine(value.substr(sub + 1));
+        if (minutes < 1 || minutes > 60 * 24 * 7 || text.empty()) {
+            Speak("Give me a number of minutes and what to remind you of.");
+            return false;
+        }
+        long long due = static_cast<long long>(std::time(nullptr)) +
+                        static_cast<long long>(minutes) * 60;
+        AppendLine(RemindersPath(), std::to_string(due) + "|" + text);
+        Speak("I will remind you in " + std::to_string(minutes) +
+              " minutes" + std::string(minutes == 1 ? "" : "s") + ": " + text);
+        return false;
+    }
+    if (verb == "handover") {
+        if (lv == "read" || lv == "list") {
+            std::vector<std::string> lines = FileLines(HandoverPath());
+            if (lines.empty()) {
+                Speak("The handover for today is empty.");
+                return false;
+            }
+            std::string spoken;
+            for (std::size_t i = 0; i < lines.size() && i < 5; ++i) {
+                spoken += lines[i] + ". ";
+            }
+            Speak("Today's handover, " +
+                  std::to_string(lines.size()) + " notes. " + spoken);
+            return false;
+        }
+        std::string text = SanitizeLine(value);
+        if (text.empty()) {
+            Speak("What should go in the handover?");
+            return false;
+        }
+        AppendLine(HandoverPath(), ClockStamp() + " - " + text);
+        Speak("In the handover.");
+        return false;
+    }
     if (verb == "help") {
         Speak("Talk to me normally, in any language. Ask me anything. You can "
               "also say: scan yourself, which brain do you run, change your "
               "name, be more friendly, talk formal, talk normal, wake up with "
-              "my PC or stop doing that, or say goodbye to hide me. I stay in "
-              "the tray.");
+              "my PC or stop doing that, or say goodbye to hide me. For work, "
+              "say: take a note, read my notes, add a task, read my tasks, "
+              "task two is done, remind me in ten minutes to something, or "
+              "add to the handover. I stay in the tray.");
         return false;
     }
     if (verb == "hide") {
@@ -1420,6 +1681,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     ChooseBrain();
     ApplyAutostart();
     CreateThread(nullptr, 0, WatchdogThread, nullptr, 0, nullptr);
+    CreateThread(nullptr, 0, ReminderThread, nullptr, 0, nullptr);
 
     if (EnsureBrain()) {
         ShowBalloon(g_first_run || g_name.empty()
