@@ -11,6 +11,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - **Custom voice slot** — train or obtain a Piper voice, drop the two files in `voice\piper\`, set `voice=<file>` in `soul.ini` (or `Add-Voice.ps1 -Main`): that voice becomes Heka's main voice for its language. Built for a personally-created voice.
 - **Register dial** — *"talk formal"* switches to the strict standard register of whatever language is being spoken (فصحى, formal English, …); *"talk normal"* returns to casual spoken language. Spoken intent `[ACTION:register:formal|normal]`, remembered in `soul.ini`.
 - **Script-based language routing** — the mouth is chosen from the actual characters of each reply (Arabic, Hebrew, Greek, Cyrillic, Devanagari, Bengali, Tamil, Thai, kana, han, hangul, Latin), with English fallback and last-resort first-voice fallback.
+- **The name picks the voice** — at the naming ritual and at renaming, the brain judges the name's gender and draws a random voice from a male or female bank (three public voices each, all passing the whisper round-trip intelligibility test). The pick is remembered in `soul.ini`; neutral names keep automatic per-language routing.
 - Ears documentation corrected: whisper hears ~100 languages; replies answer in the user's language whatever it is.
 
 ### Changed

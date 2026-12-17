@@ -117,6 +117,10 @@ $VoiceBase = "https://huggingface.co/rhasspy/piper-voices/resolve/main"
 $VoicePack = @(
     "en/en_US/lessac/medium/en_US-lessac-medium",
     "en/en_GB/alan/medium/en_GB-alan-medium",
+    "en/en_US/ryan/high/en_US-ryan-high",
+    "en/en_GB/northern_english_male/medium/en_GB-northern_english_male-medium",
+    "en/en_US/amy/medium/en_US-amy-medium",
+    "en/en_US/hfc_female/medium/en_US-hfc_female-medium",
     "ar/ar_JO/kareem/medium/ar_JO-kareem-medium",
     "de/de_DE/thorsten/medium/de_DE-thorsten-medium",
     "fr/fr_FR/siwis/medium/fr_FR-siwis-medium",

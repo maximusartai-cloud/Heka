@@ -30,6 +30,7 @@
 #include <atomic>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <fstream>
@@ -404,6 +405,29 @@ bool VoiceReady() {
     ScanVoices();
     return FileExists(kWhisperExe) && FileExists(kWhisperModel) &&
            FileExists(kPiperExe) && !g_voices.empty();
+}
+
+// public voice bank, split by gender - a male name earns a male voice, a
+// female name a female one. Chosen once at naming, remembered in soul.ini.
+// All of these passed the whisper round-trip intelligibility test.
+std::string PickRandomVoice(const std::string& gender) {
+    static const char* kMale[] = {
+        "en_GB-alan-medium.onnx",
+        "en_US-ryan-high.onnx",
+        "en_GB-northern_english_male-medium.onnx",
+    };
+    static const char* kFemale[] = {
+        "en_US-lessac-medium.onnx",
+        "en_US-amy-medium.onnx",
+        "en_US-hfc_female-medium.onnx",
+    };
+    const char** bank = (gender == "male") ? kMale : kFemale;
+    const int n = (gender == "male") ? 3 : 3;
+    for (int i = 0; i < n; ++i) {
+        std::string pick = bank[std::rand() % n];
+        if (FileExists(kPiperDir + pick)) return pick;
+    }
+    return "";
 }
 
 std::string Trimmed(const std::string& s) {
@@ -878,6 +902,8 @@ bool ExecuteIntent(const std::string& tag_inner) {
             return false;
         }
         g_name = value;
+        std::string gender = GenderFromName(value);
+        g_main_voice = (gender == "neutral") ? "" : PickRandomVoice(gender);
         SaveConfig();
         g_history.clear();
         g_history.push_back({"system", BuildSystemPrompt()});
@@ -1010,6 +1036,17 @@ std::string AskBrainOnce(const std::string& system_prompt,
 // keyword helpers for the spoken ritual (robust against transcription noise)
 // ---------------------------------------------------------------------------
 
+std::string GenderFromName(const std::string& name) {
+    std::string ans = Lower(AskBrainOnce(
+        "You judge whether a personal name is masculine or feminine. "
+        "Reply with exactly one word: male, female, or neutral. No "
+        "punctuation, no explanation.",
+        name));
+    if (ans.find("female") != std::string::npos) return "female";
+    if (ans.find("male") != std::string::npos) return "male";
+    return "neutral";
+}
+
 bool SaidYes(const std::string& text) {
     std::string t = " " + Lower(text) + " ";
     return t.find(" yes") != std::string::npos ||
@@ -1139,6 +1176,12 @@ void NamingRitual() {
         Speak("I remain unnamed. An unnamed assistant does not speak. "
               "Press the hotkey when you are ready to try again.");
         return;
+    }
+
+    std::string gender = GenderFromName(g_name);
+    if (gender != "neutral") {
+        g_main_voice = PickRandomVoice(gender);
+        SaveConfig();
     }
 
     Speak("It is decided. I am " + g_name + ". Now: how should I talk? "
@@ -1348,6 +1391,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
 }  // namespace
 
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
+    std::srand(static_cast<unsigned>(std::time(nullptr)));
     LoadConfig();
 
     WNDCLASSA wc{};

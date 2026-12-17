@@ -59,10 +59,14 @@ It hears about **100 languages** (whisper) and speaks **19 out of the box**
 (English + British accent, Arabic, German, French, Spanish, Italian, Russian,
 Portuguese, Turkish, Mandarin, Japanese, Persian, Greek, Hindi, Ukrainian,
 Vietnamese, Thai, Swahili) — switching voices automatically to match the
-language it just said, in casual or formal register. And it is not a closed
-list: **any Piper voice on Hugging Face** becomes a new tongue in one
-command (`Add-Voice.ps1`), including a **custom voice you train** — set it
-as the main voice and Heka speaks with that voice from then on.
+language it just said, in casual or formal register.
+
+**Its name gives it its voice:** a male name earns a random male voice, a
+female name a random female voice, drawn at the naming ritual and remembered.
+And the list is never closed: **any Piper voice on Hugging Face** becomes a
+new tongue in one command (`Add-Voice.ps1`), including a **custom voice you
+train** — set it as the main voice and Heka speaks with that voice from then
+on. (See `docs/VOICES.md` for how voices are tested before they are trusted.)
 
 ## Hardware guidance
 

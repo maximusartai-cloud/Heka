@@ -43,6 +43,13 @@ on the current version.
 - [ ] Drop a custom pair `MyVoice.onnx` + `MyVoice.onnx.json` into `C:\Heka\voice\piper`, add `voice=MyVoice.onnx` to `C:\Heka\soul.ini`, restart → replies in that voice's language use it; other languages keep native voices
 - [ ] Delete/rename the custom file → Heka falls back to the language voice instead of going mute
 
+### C4. The name picks the voice
+- [ ] Fresh install, spoken naming ritual with a male name (e.g. "Atlas") → from "It is decided…" onward the voice is male (one of the male bank); `soul.ini` contains `voice=` with that file
+- [ ] Same with a female name (e.g. "Nova") → female voice from the female bank
+- [ ] Gender-neutral name → no `voice=` line; automatic per-language routing
+- [ ] Say "call yourself ___" with a name of the other gender → voice switches to the matching bank, confirmed aloud in the new voice
+- [ ] Restart → the same voice as before the restart (the pick is remembered, not re-rolled)
+
 ### D. Survival
 - [ ] `taskkill /F /IM llama-server.exe` → assistant recovers within ~30 s, says brain is rejoining
 - [ ] Extreme memory load (open 20 Chrome tabs) → context sheds instead of crashing
