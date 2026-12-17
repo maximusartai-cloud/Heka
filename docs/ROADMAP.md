@@ -52,6 +52,23 @@ The unnamed assistant, for PC only.
 
 ---
 
+## v1.4.0 — EVERY WINDOW
+
+- The **LAN window**: Heka serves a small private page on the shop's own
+  Wi-Fi — today's tasks, notes, handover, stock, reminders — readable (and
+  tickable) from any phone, tablet or laptop with a browser
+- One brain, many windows: the PC keeps the voice and the files, every
+  other device becomes a pane of glass onto them
+- Nothing leaves the building: the page answers only on the local network
+- This is also how iOS devices meet Heka: through the browser window — a
+  real native iOS app stays off the roadmap (below), but an iPhone in the
+  same shop is a window from day one
+
+**Sellable as:** "the board your whole team can see — from the phone in
+their pocket, without the internet."
+
+---
+
 ## v2.0.0 — A POCKET
 
 - Android APK (arm64), same core, same naming ritual
@@ -65,9 +82,21 @@ The unnamed assistant, for PC only.
 
 ## v2.2.0 — EVERY DESK
 
-- Linux build (terminal + tray) — CI-built and beta-tested
-- macOS build (Apple Silicon first) — CI-built and beta-tested
-- One core, four platforms
+The engine core (brain, intents, organizer, packs, files) is portable C++.
+Only the skin is Windows: 24 platform calls (mic recording, playback, tray,
+hotkey, autostart, HTTP, process spawn). The port = replacing that skin per
+platform, one platform at a time:
+
+- **Linux first** (terminal + tray): arecord/ALSA mic, libcurl HTTP,
+  systemd autostart — and Linux runs on the cheapest old laptops, which
+  makes the cheap deployment box possible
+- **macOS second** (Apple Silicon first): same layer, plus code-signing
+  before distribution
+- CI-built and beta-tested per platform — a port ships only when the same
+  checklist passes on that platform
+- One core, four platforms; every pack works on all of them unchanged
+
+**Sellable as:** "the same assistant, on whatever the shop already owns."
 
 ---
 
@@ -87,4 +116,4 @@ Around it:
 - Cloud sync of conversations (contradicts the brand)
 - Any account system
 - Anything that touches files without consent
-- iOS until a build-and-test path exists — a promise we can't test is a promise we don't make
+- iOS as a native app until a build-and-test path exists — a promise we can't test is a promise we don't make (iPhones still get the LAN window)
