@@ -1,0 +1,69 @@
+# Heka first real-world test — the 10-minute checklist
+
+Run this on the real laptop, with a real microphone, after installing the
+v1.2.0 build. For every step write down: what you SAID, what Heka DID, and
+what the file shows. Report every failure, even a small one. Do not fix
+anything during the test.
+
+## Before you start
+
+1. `heka.exe` from the latest GitHub release is copied over the old one in
+   the install folder.
+2. Double-click it. A tray icon appears.
+
+## A. Boot and identity
+
+| # | Do | Expect |
+|---|---|---|
+| A1 | Look at the system tray | Heka icon, tooltip shows its name |
+| A2 | Press Ctrl+Alt+J | beep, ~7 s listening, beep, spoken answer |
+| A3 | Say "help" | it lists abilities **including the work commands** (notes, tasks, reminders, handover) |
+
+## B. Old abilities still work
+
+| # | Say | Expect |
+|---|---|---|
+| B1 | "scan yourself" | speaks the hardware report |
+| B2 | "which brain do you run" | speaks model + depth |
+| B3 | "talk formal" → then anything → "talk normal" | register switches and stays |
+| B4 | "be more friendly" | tone changes |
+| B5 | "wake up with my PC" then "stop doing that" | autostart toggles |
+
+## C. The shift organizer (the new part)
+
+| # | Say | Expect spoken | File to open after |
+|---|---|---|---|
+| C1 | "take a note: test note one" | "Noted." | `heka_notes.txt` has date, time, text |
+| C2 | "read my notes" | speaks the note back | — |
+| C3 | "add a task: call the supplier" | "On the list: ..." | `heka_tasks.txt` has `0\|...` |
+| C4 | "read my tasks" | numbers the open tasks | — |
+| C5 | "task one is done" | "Done." | the line now starts `1\|` |
+| C6 | "remind me in one minute to check the oven" | repeats the reminder | `heka_reminders.txt` has a big number + text |
+| C7 | wait 60-70 s, say nothing | **Heka speaks the reminder by itself**, tray balloon appears | the reminder file line is gone |
+| C8 | "add to the handover: stock arrived" | "In the handover." | `handover_<today>.txt` exists with the line |
+| C9 | "read the handover" | speaks today's handover | — |
+
+## D. Arabic
+
+| # | Say | Expect |
+|---|---|---|
+| D1 | "خد بالك: النهاردة الدفع النهاردة" (any real note) | "اتسجل"-style confirmation |
+| D2 | "اقرالي الملاحظات" | speaks the Arabic note back |
+| D3 | Open `heka_notes.txt` | Arabic text is readable, not garbage |
+
+## E. Real-life stress
+
+| # | Do | Expect |
+|---|---|---|
+| E1 | Say a command 3 times quickly | every turn answered |
+| E2 | Same commands with a fan/TV on | note how often it mishears |
+| E3 | Press Ctrl+Alt+J and stay silent | recovers politely, no crash |
+| E4 | Start a conversation right when a reminder fires | no crash, no overlap garbage — note what you heard |
+| E5 | Restart the PC (autostart on) | Heka is back in the tray |
+| E6 | Task Manager: find `llama-server.exe` + `heka.exe` | write down RAM at idle |
+
+## Report back
+
+For anything that failed: the exact words you said, what happened instead,
+and (if a file is involved) what the file contains. Number it by the table
+(C6 failed, D3 shows garbage, etc.).
