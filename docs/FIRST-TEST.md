@@ -97,6 +97,26 @@ anything during the test.
 | H8 | Open the board on the phone | Waste section shows today/week totals + the recent records, matching the CSV |
 | H9 | Restart Heka | records still there; `backup\<date>\` now contains `waste_log.csv` |
 
+## I. Batch 002 — branch, production, suppliers (the ONE big test)
+
+| # | Do | Expect |
+|---|---|---|
+| I1 | Say "set up the branch, it's the main branch" | confirmation → "Recorded. This is branch ... identity BR-...." |
+| I2 | Say "which branch is this" | speaks name + identity; survives restart |
+| I3 | Say "record production: twenty pieces of shirts, good" | confirmation → "Production recorded." |
+| I4 | Say "record production: two pieces of shirts, rejected" → YES | second record |
+| I5 | Say "production today" | per-product totals + good/rejected counts |
+| I6 | Say "which shift produced more this week" | shift totals + leader |
+| I7 | Say "add supplier El Motaheda, they bring medicine" | confirmation → added with SUP-... id |
+| I8 | Say "list suppliers" | the active ones spoken |
+| I9 | Say "deactivate El Motaheda" → YES | deactivated; still in history file |
+| I10 | Open `supplier_log.csv` | ADD + DEACTIVATE events, branch id in each row |
+| I11 | Say "rename supplier El Motaheda to Motaheda Hurghada" → YES | update event; "list suppliers" shows new name |
+| I12 | Open the board on the phone | Production + Suppliers sections appear, matching the CSVs, read-only |
+| I13 | Restart Heka | all records + branch identity survive; `backup\<date>\` has branch_profile.csv, production_log.csv, supplier_log.csv |
+| I14 | Say "branch status" | speaks record counts, "nothing is synced anywhere" |
+| I15 | Full run with Wi-Fi off | everything above still works |
+
 ## Report back
 
 For anything that failed: the exact words you said, what happened instead,
